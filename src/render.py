@@ -44,6 +44,58 @@ def clear(d, w, h):
     d.rectangle(0, 0, w, h)
 
 
+# 3x5 overlay glyphs for small secondary text (the dashboard's temperature
+# and the like) — one row tuple per glyph, bit 2 of a row = the left pixel.
+# Matches the design reference (docs/reference/, local); advance is a fixed
+# 4 px (3 glyph + 1 space), so small_text_width() is exact. Embedded here
+# rather than font6-sourced: this face is ours, not Pimoroni's.
+_OVL_GLYPHS = {
+    "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7),
+    "2": (7, 1, 7, 4, 7), "3": (7, 1, 7, 1, 7),
+    "4": (5, 5, 7, 1, 1), "5": (7, 4, 7, 1, 7),
+    "6": (7, 4, 7, 5, 7), "7": (7, 1, 2, 2, 2),
+    "8": (7, 5, 7, 5, 7), "9": (7, 5, 7, 1, 7),
+    "-": (0, 0, 7, 0, 0), "°": (3, 3, 0, 0, 0),
+    "C": (7, 4, 4, 4, 7), "O": (7, 5, 5, 5, 7),
+}
+# per-glyph widths (everything else is 3): the degree sign is squeezed to
+# 2 px so a 4-glyph minus temp (" -30°" family) stays narrow enough to
+# leave a stable creature corridor between the gauge and the clock
+_OVL_WIDTHS = {"°": 2}
+_OVL_ADV = 4  # advance of a 3-wide glyph incl. its 1-px gap
+
+
+def small_text_width(s):
+    """The pixel width of s drawn by draw_small_text() — 3-wide glyphs
+    advance 4, narrow glyphs (see _OVL_WIDTHS) advance width+1; the
+    trailing gap is subtracted. Unknown chars advance like a 3-wide
+    glyph, so widths stay predictable."""
+    if not s:
+        return 0
+    return sum(_OVL_WIDTHS.get(ch, 3) + 1 for ch in s) - 1
+
+
+def draw_small_text(d, w, h, s, x, y, color):
+    """Render s in the 3x5 overlay face at (x, y) = top-left pixel.
+    Chars missing from _OVL_GLYPHS (a literal space included) advance
+    like a 3-wide glyph. Clipped to the matrix like every other path."""
+    d.set_pen(d.create_pen(*color))
+    pixel = d.pixel
+    for ch in s:
+        g = _OVL_GLYPHS.get(ch)
+        gw = _OVL_WIDTHS.get(ch, 3)
+        if g is not None:
+            for r in range(5):
+                bits = g[r]
+                py = y + r
+                if not 0 <= py < h:
+                    continue
+                for c in range(gw):
+                    if bits >> (gw - 1 - c) & 1 and 0 <= x + c < w:
+                        pixel(x + c, py)
+        x += gw + 1
+
+
 def kind_of(code):
     if code in (0, 1):
         return "clear"
