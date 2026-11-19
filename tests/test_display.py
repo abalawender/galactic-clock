@@ -81,6 +81,44 @@ class TestFontContract(unittest.TestCase):
         self.assertEqual(d.measure_text("", 1), 0)
 
 
+class TestSmallText(unittest.TestCase):
+    """The 3x5 overlay face (draw_small_text): pixel-exact glyphs, exact
+    widths via the fixed 4 px advance, and the exact ASCII shape."""
+
+    def test_widths(self):
+        self.assertEqual(render.small_text_width("21°"), 10)  # 3+1+3+1+2
+        self.assertEqual(render.small_text_width("-2C"), 11)
+        self.assertEqual(render.small_text_width(""), 0)
+
+    def test_glyph_pixel_counts(self):
+        # on-counts from the row bitmaps: '0'=12, '-`=3, '°'=8, 'C'=9
+        for s, n in (("0", 12), ("-", 3), ("°", 4), ("C", 9)):
+            fb = frame(lambda d, f: render.draw_small_text(
+                d, W, H, s, 2, 3, render.WHITE))
+            got = sum(1 for y in range(H) for x in range(W)
+                      if fb[y][x] != (0, 0, 0))
+            self.assertEqual(got, n, "glyph %r inked %d px, not %d"
+                             % (s, got, n))
+
+    def test_exact_shape_and_advance(self):
+        # '0-' at x=1: the zero spans x=1..3 rows 0..4; the minus is
+        # a 3-px dash 4 px later (advance), on the middle row only
+        fb = frame(lambda d, f: render.draw_small_text(
+            d, W, H, "0-", 1, 0, render.WHITE))
+        for x in range(1, 4):
+            self.assertNotEqual(fb[0][x], (0, 0, 0), "0's top row at x=%d" % x)
+            self.assertNotEqual(fb[4][x], (0, 0, 0), "0's bottom row x=%d" % x)
+        self.assertEqual(fb[1][1], render.WHITE, "0's left wall")
+        self.assertEqual(fb[1][2], (0, 0, 0), "0 must be hollow at its core")
+        for x in range(5, 8):
+            self.assertEqual(fb[2][x], render.WHITE, "minus dash x=%d" % x)
+            self.assertEqual(fb[1][x], (0, 0, 0), "minus must be 1 row only")
+
+    def test_unknown_char_advances_without_ink(self):
+        fb = frame(lambda d, f: render.draw_small_text(
+            d, W, H, "8 ", 0, 3, render.WHITE))
+        self.assertEqual(lit_span(fb), (0, 2), "space must advance 4 but ink 3")
+
 class TestPrecipitation(unittest.TestCase):
     def test_rain_falls_down(self):
         cols = precip_cols(61, lambda p: p[2] > 150 and p[0] < 150)
