@@ -98,13 +98,13 @@ def check(gif_path=DEMO_GIF, seconds=DEMO_SECONDS, scale=DEMO_SCALE,
 
 
 # Keep in sync with the README rain-clock regenerate command below.
-RAINCLOCK_GIF = os.path.join(REPO, "docs", "demo-rainclock.gif")
+RAINCLOCK_GIF = os.path.join(REPO, "docs", "demo-matrix.gif")
 RAINCLOCK_DELAY_MS = 120
 RAINCLOCK_SCALE = 8
 
 
 def compare_rainclock_gif():
-    """docs/demo-rainclock.gif check: frame count, size, tempo, pixels.
+    """docs/demo-matrix.gif check: frame count, size, tempo, pixels.
     The episode builder (sim.render_rainclock_episode) pins the exact
     frames — one fade level and one dissolve step per two 120 ms frames —
     so the tracked GIF must start bare, fade the clock in, hold it steady
@@ -118,13 +118,13 @@ def compare_rainclock_gif():
                 for fb in simmod.render_rainclock_episode(simmod.RENDER)]
     problems = []
     if len(got) != len(expected):
-        problems.append("rainclock gif: %d frames, code renders %d"
+        problems.append("matrix gif: %d frames, code renders %d"
                         % (len(got), len(expected)))
     for i, ((px, size, dur), (epx, esize)) in enumerate(zip(got, expected)):
         if size != esize:
-            problems.append("rainclock gif frame %d size %s" % (i, (size, esize)))
+            problems.append("matrix gif frame %d size %s" % (i, (size, esize)))
         elif px != epx:
-            problems.append("rainclock gif frame %d pixels differ" % i)
+            problems.append("matrix gif frame %d pixels differ" % i)
     return problems
 
 
@@ -138,10 +138,10 @@ def main():
               " --delay %g --preseed-co2 %d --gif docs/demo-rotation.gif"
               % (DEMO_SECONDS, DEMO_DELAY_MS / 1000.0, DEMO_PRESEED_CO2))
         print("            and: python3 sim/sim.py play --screen rainclock"
-              " --delay %g --gif docs/demo-rainclock.gif"
+              " --delay %g --gif docs/demo-matrix.gif"
               % (RAINCLOCK_DELAY_MS / 1000.0))
         return 1
-    print("OK: docs/demo-rotation.gif + docs/demo-rainclock.gif match the"
+    print("OK: docs/demo-rotation.gif + docs/demo-matrix.gif match the"
           " current code")
     return 0
 
