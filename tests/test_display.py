@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.join(REPO, "sim"))
 
 import co2  # noqa: E402  (the headline constants live with the ring now)
 import render  # noqa: E402
+import matrix  # noqa: E402
+import scenes  # noqa: E402
 import run_main  # noqa: E402
 import sim as simmod  # noqa: E402
 
@@ -47,7 +49,7 @@ def precip_cols(code, match, frames=8):
     one entry per frame (streaks are 2 px tall; only the leading edge moves)."""
     cols = {}
     for f in range(frames):
-        fb = frame(lambda d, f: render.draw_icon(d, code, f), f)
+        fb = frame(lambda d, f: scenes.draw_icon(d, code, f), f)
         for x in range(W):
             ys = [y for y in range(7, H) if match(fb[y][x])]
             if ys:
@@ -138,7 +140,7 @@ class TestPrecipitation(unittest.TestCase):
 
 class TestLayout(unittest.TestCase):
     def test_weather_group_centered(self):
-        fb = frame(lambda d, f: render.draw_weather(d, W, H, 0, "21C", f))
+        fb = frame(lambda d, f: scenes.draw_weather(d, W, H, 0, "21C", f))
         lo, hi = margins(fb)
         self.assertLessEqual(abs(lo - hi), 1, "weather group off-center: %s" % ((lo, hi),))
 
@@ -176,7 +178,7 @@ class TestAnimations(unittest.TestCase):
         behind it, so the argmax is the head row)."""
         out = {}
         for f in frames:
-            fb = frame(lambda d, f: render.draw_matrix(d, W, H, f), f)
+            fb = frame(lambda d, f: matrix.draw_matrix(d, W, H, f), f)
             for x in range(W):
                 ls = [fb[y][x][1] for y in range(H)]  # g channel dominates
                 ys = [y for y in range(H) if ls[y]]
@@ -188,7 +190,7 @@ class TestAnimations(unittest.TestCase):
         lit = set()
         strong = 0
         for f in range(40):
-            fb = frame(lambda d, f: render.draw_matrix(d, W, H, f), f)
+            fb = frame(lambda d, f: matrix.draw_matrix(d, W, H, f), f)
             for p, _x in ((p, x) for row in fb for x, p in enumerate(row)
                           if p != (0, 0, 0)):
                 lit.add(p)
@@ -209,15 +211,15 @@ class TestAnimations(unittest.TestCase):
         # each pass settles on its own (LCG-mixed) hue
         x = 5
         gap = 4 + (x * 3) % 6
-        settle = ((H + gap) * render.SUB) // 2
+        settle = ((H + gap) * matrix.SUB) // 2
         pass_hues = []          # settled hue of each pass seen
         cur = set()
         for f in range(2100):
-            c16, L16, bright, seed_v = render.matrix_col(x, H, f)
+            c16, L16, bright, seed_v = matrix.matrix_col(x, H, f)
             if c16 < settle:
                 continue
-            cur.add(render.tint_at(seed_v, c16, settle))
-            nxt, _, _, _ = render.matrix_col(x, H, f + 1)
+            cur.add(matrix.tint_at(seed_v, c16, settle))
+            nxt, _, _, _ = matrix.matrix_col(x, H, f + 1)
             if nxt < settle:    # head wrapped to the next pass
                 pass_hues.append(cur)
                 cur = set()
@@ -229,7 +231,7 @@ class TestAnimations(unittest.TestCase):
                            "every pass settles on the same hue")
 
     def test_matrix_tints_are_all_green_dominant(self):
-        for (r, g, b) in render.MATRIX_TINTS:
+        for (r, g, b) in matrix.MATRIX_TINTS:
             self.assertLess(r, g, "tint not green: %s" % ((r, g, b),))
             self.assertLess(b, g, "tint not green: %s" % ((r, g, b),))
 
@@ -240,10 +242,10 @@ class TestAnimations(unittest.TestCase):
         # non-stepping guarantee is asserted on the model in
         # test_matrix_motion_is_subpixel_continuous / tiers)
         mid = next(x for x in range(W)
-                   if render.MATRIX_TIERS[render._tier_of(x)][0] == 4)
+                   if matrix.MATRIX_TIERS[matrix._tier_of(x)][0] == 4)
         peaks = []
         for f in range(400):
-            fb = frame(lambda d, f: render.draw_matrix(d, W, H, f), f)
+            fb = frame(lambda d, f: matrix.draw_matrix(d, W, H, f), f)
             p = [fb[y][mid][1] for y in range(H)]
             if max(p):
                 peaks.append(max(p))
@@ -258,14 +260,14 @@ class TestAnimations(unittest.TestCase):
         # every tier must actually be configured, with visibly different
         # speeds (none a whole number of rows per tick) and strictly
         # increasing brightness
-        self.assertEqual(len(render.MATRIX_TIERS), 5)
-        for (rows, per, bright) in render.MATRIX_TIERS:
+        self.assertEqual(len(matrix.MATRIX_TIERS), 5)
+        for (rows, per, bright) in matrix.MATRIX_TIERS:
             self.assertIn(per, (2, 4, 6, 8, 12))
             # the per-tick subpixel step must not be a whole row (stepped)
-            self.assertNotEqual((rows * render.SUB // per) % render.SUB, 0,
+            self.assertNotEqual((rows * matrix.SUB // per) % matrix.SUB, 0,
                                 "tier %s steps whole rows" % ((rows, per),))
-        self.assertEqual([t[0] for t in render.MATRIX_TIERS], [1, 1, 1, 4, 1])
-        lums = [(255 * t[2]) // 100 for t in render.MATRIX_TIERS]
+        self.assertEqual([t[0] for t in matrix.MATRIX_TIERS], [1, 1, 1, 4, 1])
+        lums = [(255 * t[2]) // 100 for t in matrix.MATRIX_TIERS]
         self.assertEqual(lums, sorted(lums), "tiers not dark -> bright")
 
     def _runs(self, col_heads):
@@ -302,16 +304,16 @@ class TestAnimations(unittest.TestCase):
         # 1, 1, 1, 4, 1 rows per 12, 6, 4, 12, 2 ticks (mod the wrap), all present
         speeds = set()
         for x in range(W):
-            tier = render._tier_of(x)
-            rows, per, _ = render.MATRIX_TIERS[tier]
-            loop = (H + render._gap_of(x)) * render.SUB
+            tier = matrix._tier_of(x)
+            rows, per, _ = matrix.MATRIX_TIERS[tier]
+            loop = (H + matrix._gap_of(x)) * matrix.SUB
             f0 = 100
-            c0, *_ = render.matrix_col(x, H, f0)
-            c3, *_ = render.matrix_col(x, H, f0 + 3)
+            c0, *_ = matrix.matrix_col(x, H, f0)
+            c3, *_ = matrix.matrix_col(x, H, f0 + 3)
             adv = (c3 - c0) % loop
             self.assertEqual(adv,
-                             ((rows * render.SUB * (f0 + 3)) // per
-                              - (rows * render.SUB * f0) // per) % loop,
+                             ((rows * matrix.SUB * (f0 + 3)) // per
+                              - (rows * matrix.SUB * f0) // per) % loop,
                              "col %d advances %s per 3 ticks" % (x, adv))
             speeds.add(rows)
         self.assertEqual(speeds, {1, 4},
@@ -322,10 +324,10 @@ class TestAnimations(unittest.TestCase):
         # row-multiples), so anti-aliased heads glide instead of teleporting
         for x in range(W):
             for f in range(6):
-                c0, *_ = render.matrix_col(x, H, f)
-                c1, *_ = render.matrix_col(x, H, f + 1)
-                step = (c1 - c0) % ((H + render._gap_of(x)) * render.SUB)
-                self.assertNotEqual(step % render.SUB, 0,
+                c0, *_ = matrix.matrix_col(x, H, f)
+                c1, *_ = matrix.matrix_col(x, H, f + 1)
+                step = (c1 - c0) % ((H + matrix._gap_of(x)) * matrix.SUB)
+                self.assertNotEqual(step % matrix.SUB, 0,
                                     "col %d steps a whole row at f=%d" % (x, f))
 
     def test_matrix_columns_are_staggered(self):
@@ -338,7 +340,7 @@ class TestAnimations(unittest.TestCase):
         # their gap for over a hundred frames, and ~1 pass in 10 rests whole
         cols = set()
         for f in range(400):
-            fb = frame(lambda d, f: render.draw_matrix(d, W, H, f), f)
+            fb = frame(lambda d, f: matrix.draw_matrix(d, W, H, f), f)
             for x in set(range(W)) - cols:
                 if any(fb[y][x] != (0, 0, 0) for y in range(H)):
                     cols.add(x)
@@ -352,11 +354,11 @@ class TestAnimations(unittest.TestCase):
         frames_with_rests = 0
         for f in range(600):
             resting = sum(1 for x in range(W)
-                          if render.matrix_col(x, H, f)[1] == 0)
+                          if matrix.matrix_col(x, H, f)[1] == 0)
             frames_with_rests += (resting > 0)
             self.assertLess(resting, W,
                             "every column rests at once at f=%d" % f)
-            if len({render.matrix_col(x, H, f)[1] == 0
+            if len({matrix.matrix_col(x, H, f)[1] == 0
                     for x in range(W)}) > 1:
                 break
         self.assertGreater(frames_with_rests, 0, "no resting pass ever seen")
@@ -367,12 +369,12 @@ class TestAnimations(unittest.TestCase):
         # own accent. Count at pass boundaries (head position wraps).
         base = accents = 0
         for x in range(0, W, 2):                # every other column
-            prev_c16 = render.matrix_col(x, H, 0)[0]
+            prev_c16 = matrix.matrix_col(x, H, 0)[0]
             for f in range(1, 2200):
-                c16, L16, _, seed = render.matrix_col(x, H, f)
+                c16, L16, _, seed = matrix.matrix_col(x, H, f)
                 if c16 < prev_c16:              # wrapped -> new pass
                     base += (seed == 0)
-                    accents += (0 < seed <= render.N_ACCENT)
+                    accents += (0 < seed <= matrix.N_ACCENT)
                 # update every frame: skipping resting passes (L16 == 0)
                 # leaves a stale prev and misreads every frame after the
                 # wrap as a new pass
@@ -380,10 +382,10 @@ class TestAnimations(unittest.TestCase):
         self.assertGreater(base / max(1, accents), 2.0,
                            "accent passes are not a minority "
                            "(base %d, accents %d)" % (base, accents))
-        for s in range(1, render.N_ACCENT + 1):
-            self.assertEqual(render.tint_at(s, 10 ** 9, 1000), s,
+        for s in range(1, matrix.N_ACCENT + 1):
+            self.assertEqual(matrix.tint_at(s, 10 ** 9, 1000), s,
                              "accent heads must settle on their own tint")
-        self.assertEqual(render.tint_at(0, 12345, 100), 0,
+        self.assertEqual(matrix.tint_at(0, 12345, 100), 0,
                          "classic-green passes must never churn")
 
     # -- rotation integration ----------------------------------------------
@@ -479,7 +481,7 @@ class TestAnimations(unittest.TestCase):
 
     # -- rain-clock overlay --------------------------------------------------
     # With a trusted RTC, rain mode pours the rain over the clock
-    # (render.draw_rain_clock); with the RTC untrusted it runs alone.
+    # (matrix.draw_rain_clock); with the RTC untrusted it runs alone.
 
     def test_rain_mode_shows_the_clock_over_the_rain(self):
         # default mock: NTP synced -> RTC trusted -> the clock overlays
@@ -514,7 +516,7 @@ class TestAnimations(unittest.TestCase):
         y0, y1 = 1, min(H, render.TEXT_Y + 7)
         digits = brightest_outside = 0
         for f in range(0, 60, 3):
-            fb = frame(lambda d, ff: render.draw_rain_clock(
+            fb = frame(lambda d, ff: matrix.draw_rain_clock(
                 d, W, H, "23", "59", False, ff), f)
             for y in range(H):
                 for x in range(W):
@@ -535,12 +537,12 @@ class TestAnimations(unittest.TestCase):
         mask = bytearray(W * H)
         for x in range(W):
             for j in range(H):
-                mask[x * H + j] = render.MATRIX_FADE_STEPS  # fully dimmed
+                mask[x * H + j] = matrix.MATRIX_FADE_STEPS  # fully dimmed
         produced_rain = False
         for f in range(0, 90, 5):
-            dim_fb = frame(lambda d, ff: render.draw_matrix(
+            dim_fb = frame(lambda d, ff: matrix.draw_matrix(
                 d, W, H, ff, dim_mask=mask), f)
-            full_fb = frame(lambda d, ff: render.draw_matrix(d, W, H, ff), f)
+            full_fb = frame(lambda d, ff: matrix.draw_matrix(d, W, H, ff), f)
             for row in dim_fb:
                 for (r, g, b) in row:
                     self.assertLessEqual(max(r, g, b), 120,
@@ -555,17 +557,17 @@ class TestAnimations(unittest.TestCase):
         # pixel dimmed at a level stays dimmed at all higher levels
         saw_leak = saw_partial = full = False
         for f in range(0, 90, 9):
-            for level in range(1, render.MATRIX_FADE_STEPS + 1):
+            for level in range(1, matrix.MATRIX_FADE_STEPS + 1):
                 mask = bytearray(W * H)
                 for x in range(W):
                     for j in range(H):
                         mask[x * H + j] = level
-                fb = frame(lambda d, ff: render.draw_matrix(
+                fb = frame(lambda d, ff: matrix.draw_matrix(
                     d, W, H, ff, dim_mask=mask), f)
                 bright_in_box = sum(
                     1 for y in range(H) for x in range(W)
                     if fb[y][x][1] > 120)
-                if level == render.MATRIX_FADE_STEPS:
+                if level == matrix.MATRIX_FADE_STEPS:
                     self.assertEqual(
                         bright_in_box, 0,
                         "level %d left bright pixels: dither never "
@@ -592,10 +594,10 @@ class TestAnimations(unittest.TestCase):
         x0 = max(0, (W - tw) // 2 - 1)
         x1 = min(W, x0 + tw + 2)
         y0, y1 = 1, min(H, render.TEXT_Y + 7)
-        maxdim = {f: 0 for f in range(render.MATRIX_FADE_STEPS + 1)}
+        maxdim = {f: 0 for f in range(matrix.MATRIX_FADE_STEPS + 1)}
         for f in range(0, 120, 7):
-            for fade in range(render.MATRIX_FADE_STEPS + 1):
-                fb = frame(lambda d, ff: render.draw_rain_clock(
+            for fade in range(matrix.MATRIX_FADE_STEPS + 1):
+                fb = frame(lambda d, ff: matrix.draw_rain_clock(
                     d, W, H, "23", "59", False, ff, fade=fade), f)
                 for y in range(y0, y1):
                     for x in range(x0, x1):
@@ -605,18 +607,18 @@ class TestAnimations(unittest.TestCase):
                         maxdim[fade] = max(maxdim[fade], max(r, g, b))
         bare_max = 0
         for f in range(0, 120, 7):
-            bare = frame(lambda d, ff: render.draw_matrix(d, W, H, ff), f)
+            bare = frame(lambda d, ff: matrix.draw_matrix(d, W, H, ff), f)
             for y in range(y0, y1):
                 bare_max = max(bare_max,
                                max(max(p) for p in bare[y][x0:x1]))
         self.assertEqual(maxdim[0], bare_max,
                          "fade 0 is not bare rain inside the clock box")
-        self.assertGreater(maxdim[0], maxdim[render.MATRIX_FADE_STEPS] + 80,
+        self.assertGreater(maxdim[0], maxdim[matrix.MATRIX_FADE_STEPS] + 80,
                            "the overlay does not dim the rain behind the "
                            "clock at full strength")
         # monotonic dimming: the in-box rain never brightens as the overlay
         # strengthens
-        for fade in range(render.MATRIX_FADE_STEPS):
+        for fade in range(matrix.MATRIX_FADE_STEPS):
             self.assertGreaterEqual(maxdim[fade], maxdim[fade + 1],
                                     "in-box rain brightens as the overlay "
                                     "strengthens (fade=%d)" % fade)
@@ -625,9 +627,9 @@ class TestAnimations(unittest.TestCase):
         # each fade level draws digit pixels in exactly its ramp shade
         # (255*fade//STEPS), until fade 0 removes them entirely
         for fade in (1, 3, 8):
-            dh = 255 * fade // render.MATRIX_FADE_STEPS
+            dh = 255 * fade // matrix.MATRIX_FADE_STEPS
             hits = 0
-            fb = frame(lambda d, ff: render.draw_rain_clock(
+            fb = frame(lambda d, ff: matrix.draw_rain_clock(
                 d, W, H, "23", "59", False, ff, fade=fade), 10)
             for row in fb:
                 for px in row:
@@ -635,31 +637,31 @@ class TestAnimations(unittest.TestCase):
                         hits += 1
             self.assertGreater(hits, 0, "no digit pixels at shade %d "
                                         "(fade=%d)" % (dh, fade))
-        gone = frame(lambda d, ff: render.draw_rain_clock(
+        gone = frame(lambda d, ff: matrix.draw_rain_clock(
             d, W, H, "23", "59", False, ff, fade=0), 10)
         self.assertNotIn(render.WHITE, (px for row in gone for px in row),
                          "digits visible at fade 0")
 
     def test_exit_ink_matches_the_real_font(self):
-        # the embedded digit glyphs (render._DIGIT_GLYPHS) must be the same
+        # the embedded digit glyphs (matrix._DIGIT_GLYPHS) must be the same
         # shapes Pimoroni's bitmap6 draws — the exit ramps them into drops,
         # and a divergent copy would visibly snap the clock at the
         # conversion boundary. First the raw glyph data, then the ink map's
         # pixel positions against really drawn text.
         for ch in "0123456789":
             mine = {(col, row) for col in range(6) for row in range(6)
-                    if render._DIGIT_GLYPHS[ch][col] >> row & 1}
+                    if matrix._DIGIT_GLYPHS[ch][col] >> row & 1}
             spec = simmod.font6_data.GLYPHS[ch]
             real = {(col, row) for col in range(6) for row in range(6)
                     if spec[col] >> row & 1}
             self.assertEqual(mine, real, "digit %r bytes diverge from "
                              "font6" % ch)
-            self.assertEqual(render._DIGIT_WIDTHS[ord(ch) - 48],
+            self.assertEqual(matrix._DIGIT_WIDTHS[ord(ch) - 48],
                              simmod.font6_data.WIDTHS[ord(ch) - 32],
                              "digit %r width diverges" % ch)
         # the ink map must land exactly where d.text puts the digits
         d = simmod.SimGraphics(W, H)
-        mapped = set(render._clock_ink(d, W, H, "23", "59"))
+        mapped = set(matrix._clock_ink(d, W, H, "23", "59"))
         mhh = d.measure_text("23", 1)
         base = (W - (mhh + 3 + d.measure_text("59", 1))) // 2
         d.set_pen(d.create_pen(255, 255, 255))
@@ -678,21 +680,21 @@ class TestAnimations(unittest.TestCase):
         # pure bare rain (no mid-air cutoff). Crossing drops transiently
         # cover ink pixels, so ink counts are sampled as the max over
         # several frames — the max is the least-obscured count.
-        last = frame(lambda d, ff: render.draw_rain_clock(
+        last = frame(lambda d, ff: matrix.draw_rain_clock(
             d, W, H, "23", "59", False, ff,
-            dissolve=render.MATRIX_DISSOLVE_STEPS), 10)
-        bare = frame(lambda d, ff: render.draw_matrix(d, W, H, ff), 10)
+            dissolve=matrix.MATRIX_DISSOLVE_STEPS), 10)
+        bare = frame(lambda d, ff: matrix.draw_matrix(d, W, H, ff), 10)
         self.assertEqual(last, bare,
                          "the dissolved clock did not reduce to bare rain")
         sim = simmod.SimGraphics(W, H)
-        ink = render._clock_ink(sim, W, H, "23", "59")
+        ink = matrix._clock_ink(sim, W, H, "23", "59")
         all_px = {(x, y) for (x, y, s, f) in ink}
         self.assertGreater(len(all_px), 20, "ink map implausibly small")
         max_white = {}
         for step in (1, 2, 3, 4):
             best = 0
             for f in range(0, 90, 7):   # max over sampled frames
-                fb = frame(lambda d, ff: render.draw_rain_clock(
+                fb = frame(lambda d, ff: matrix.draw_rain_clock(
                     d, W, H, "23", "59", False, ff, dissolve=step), f)
                 n = sum(1 for y in range(H) for x in range(W)
                         if fb[y][x] == render.WHITE)
@@ -716,7 +718,7 @@ class TestAnimations(unittest.TestCase):
         # stagger spans convert steps 0..3: past step 4 no ink is left
         self.assertEqual(max_white[4], 0, "ink left after all conversions")
         # and drops fall beside it: bright rain-green outside the ink too?
-        fb = frame(lambda d, ff: render.draw_rain_clock(
+        fb = frame(lambda d, ff: matrix.draw_rain_clock(
             d, W, H, "23", "59", False, ff, dissolve=6), 10)
         drops_anywhere = sum(1 for y in range(H) for x in range(W)
                              if fb[y][x][1] > 120 and fb[y][x][0] < fb[y][x][1])
@@ -781,7 +783,7 @@ GOLDEN_CLOCK = (
 
 class TestGolden(unittest.TestCase):
     def test_weather_rain_frame0(self):
-        fb = frame(lambda d, f: render.draw_weather(d, W, H, 61, "21C", f), 0)
+        fb = frame(lambda d, f: scenes.draw_weather(d, W, H, 61, "21C", f), 0)
         self.assertEqual(ascii_of(fb), GOLDEN_WEATHER_RAIN_F0)
 
     def test_hilo(self):
@@ -1046,7 +1048,7 @@ class TestBeforeAfter(unittest.TestCase):
 
     def test_icons_grid_shape_and_animation(self):
         import before_after
-        frames = before_after.render_icons(render, before_after.ICON_ENTRIES, 4)
+        frames = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES, 4)
         self.assertEqual(len(frames), 4)
         self.assertEqual(len(frames[0]), 3 * 11)     # 3 rows of 11 px cells
         self.assertEqual(len(frames[0][0]), 4 * 11)  # 4 cols of 11 px cells
@@ -1054,7 +1056,7 @@ class TestBeforeAfter(unittest.TestCase):
 
     def test_stack_infers_dims(self):
         import before_after
-        a = before_after.render_icons(render, before_after.ICON_ENTRIES[:4], 2)
+        a = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES[:4], 2)
         stacked, w, h = before_after.stack(a, a)
         self.assertEqual((w, h), (4 * 11, 11))
         self.assertEqual(len(stacked[0]), 2 * 11 + 1)  # + 1 px separator row
@@ -1065,7 +1067,7 @@ class TestBeforeAfter(unittest.TestCase):
         import os
         import tempfile
         import before_after
-        frames = before_after.render_icons(render, before_after.ICON_ENTRIES[:4], 2)
+        frames = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES[:4], 2)
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "pr")
             msg = before_after.write_screen_gifs(out, "icons", frames, frames,
@@ -1193,8 +1195,8 @@ class TestRunMainMocked(unittest.TestCase):
         # icons lost the moon when weather/rotation ran before icons)
         import inspect
         run_main.run_current(1.0)
-        self.assertIn("is_day", inspect.signature(render.draw_icon).parameters)
-        self.assertIn("is_day", inspect.signature(render.draw_weather).parameters)
+        self.assertIn("is_day", inspect.signature(scenes.draw_icon).parameters)
+        self.assertIn("is_day", inspect.signature(scenes.draw_weather).parameters)
 
     def test_boot_animation_drawn_at_startup(self):
         # with wifi+weather mocked OK, draw_boot is only used for the

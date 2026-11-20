@@ -39,7 +39,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 
-import render  # noqa: E402  (current tree)
+import sim as simmod  # noqa: E402  (simmod.RENDER: the current tree's split modules)
 import run_main  # noqa: E402
 import sim as simmod  # noqa: E402
 from gif import write_gif  # noqa: E402
@@ -198,7 +198,7 @@ def main():
                 print("weather: before unavailable at %s (%s) — after-only"
                       % (args.ref, e))
         elif screen == "icons":
-            after = render_icons(render, ICON_ENTRIES, ICON_FRAMES)
+            after = render_icons(simmod.RENDER, ICON_ENTRIES, ICON_FRAMES)
             before = None
             if R_base is not None:
                 try:
@@ -207,7 +207,7 @@ def main():
                     print("icons: before unavailable at %s (%s) — after-only"
                           % (args.ref, e))
         elif screen == "rainclock":
-            after = simmod.render_rainclock_episode(render)
+            after = simmod.render_rainclock_episode(simmod.RENDER)
             before = None
             if R_base is not None:
                 try:
@@ -217,7 +217,7 @@ def main():
                           "— after-only" % (args.ref, e))
         elif screen in SCREENS:
             n = SCREENS[screen][1]
-            after = render_frames(render, screen, n)
+            after = render_frames(simmod.RENDER, screen, n)
             if R_base is not None:
                 try:
                     before = render_frames(R_base, screen, n)

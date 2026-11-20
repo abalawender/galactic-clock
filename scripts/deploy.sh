@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the weather clock to the board. If the board is not usbipd-attached to
 # WSL yet (/dev/ttyACM0 missing), scripts/attach.sh is run automatically first.
-#   scripts/deploy.sh               upload main.py + render.py, then reset the board
+#   scripts/deploy.sh               upload main.py + the render modules, then reset
 #   scripts/deploy.sh --no-reset    upload only, keep the current REPL session
 #   scripts/deploy.sh --no-attach   never attach; fail if /dev/ttyACM0 is missing
 set -euo pipefail
@@ -33,11 +33,13 @@ fi
 
 mpremote cp main.py :main.py
 mpremote cp src/render.py :render.py
+mpremote cp src/scenes.py :scenes.py
+mpremote cp src/matrix.py :matrix.py
 mpremote cp src/tz.py :tz.py
 mpremote cp src/co2.py :co2.py
 mpremote cp src/weather.py :weather.py
 mpremote cp src/ntp.py :ntp.py
-echo "deployed main.py + render.py + tz.py + co2.py + weather.py + ntp.py (breakout_scd41 is frozen in the firmware)"
+echo "deployed main.py + render.py + scenes.py + matrix.py + tz.py + co2.py + weather.py + ntp.py (breakout_scd41 is frozen in the firmware)"
 
 if [[ "$NO_RESET" == 0 ]]; then
   mpremote reset   # reboots into /main.py

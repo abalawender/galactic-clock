@@ -45,6 +45,8 @@ except ImportError:
     SCD41_ALTITUDE_M = 0
 
 import render
+import matrix
+import scenes
 import tz
 from co2 import Co2Ring
 from ntp import NTP_INTERVAL_S, NTP_RETRY_S, NtpSync
@@ -167,7 +169,7 @@ def show_weather(wx, seconds):
         # frame must advance by exactly 1 per shown frame: time.time() is int
         # seconds on this build, so int(time.time()*3) jumps 0,3,6,9... and
         # the drops appear to fall upwards
-        render.draw_weather(d, W, H, code, temp, frame, is_day)
+        scenes.draw_weather(d, W, H, code, temp, frame, is_day)
         frame += 1
         gu.update(d)
         time.sleep(0.15)
@@ -272,7 +274,7 @@ rain_button.irq(_rain_button_irq, Pin.IRQ_FALLING)
 def maybe_show_rain(sensor=None):
     """While button A's rain deadline is in the future, run full-screen
     matrix rain instead of the following data screens, the clock
-    poured over the field (render.draw_rain_clock) when the RTC is trusted.
+    poured over the field (matrix.draw_rain_clock) when the RTC is trusted.
     Each rain frame first samples the SCD41 into the history ring (due-
     checked to CO2_INTERVAL_S) so the mode's two-minute takeover keeps the
     ~once-a-minute cadence.
@@ -310,17 +312,17 @@ def maybe_show_rain(sensor=None):
             # re-arm the deadline and cancel the animation halfway
             rain_exiting = True
             if not rtc_trusted() or \
-                    dissolve >= render.MATRIX_DISSOLVE_STEPS:
+                    dissolve >= matrix.MATRIX_DISSOLVE_STEPS:
                 break
             if anim_frame % 2 == 0:
                 dissolve += 1    # the whole exit: ~1 s total
         elif rtc_trusted():
             # 4 dither levels, one every other frame: a ~0.3 s ramp. A step
             # allocates nothing (the Bayer dither just lights more of the
-            # existing dim pens — see render._BAYER4), so the ramp runs at
+            # existing dim pens — see matrix._BAYER4), so the ramp runs at
             # full fps instead of stuttering; the mode entry's collect
             # covers the only real burst (a level's first masked pixels)
-            if fade < render.MATRIX_FADE_STEPS and anim_frame % 2 == 0:
+            if fade < matrix.MATRIX_FADE_STEPS and anim_frame % 2 == 0:
                 fade += 1
         try:
             if rtc_trusted():
@@ -330,13 +332,13 @@ def maybe_show_rain(sensor=None):
                 # rather than show a wrong time (same rule as the
                 # rotation's clock-hiding)
                 t = time.localtime(time.time() + tz.utc_offset(TZ, time.time()))
-                render.draw_rain_clock(d, W, H, "%02d" % t[3], "%02d" % t[4],
+                matrix.draw_rain_clock(d, W, H, "%02d" % t[3], "%02d" % t[4],
                                        time.ticks_ms() % 1000 < 500,
                                        anim_frame, fade=fade,
                                        dissolve=dissolve)
             else:
                 render.clear(d, W, H)
-                render.draw_matrix(d, W, H, anim_frame)
+                matrix.draw_matrix(d, W, H, anim_frame)
         except MemoryError:
             # belt and braces: the pen memo is a rebuildable cache — if a
             # frame ever runs out of heap, drop it (the next frame

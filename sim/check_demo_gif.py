@@ -23,7 +23,6 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 
-import render  # noqa: E402
 import run_main  # noqa: E402
 from gif import fb_to_image  # noqa: E402
 
@@ -116,7 +115,7 @@ def compare_rainclock_gif():
     got = gif_frames(RAINCLOCK_GIF)
     expected = [(fb_to_image(fb, RAINCLOCK_SCALE).tobytes(),
                  (W * RAINCLOCK_SCALE, H * RAINCLOCK_SCALE))
-                for fb in simmod.render_rainclock_episode(render)]
+                for fb in simmod.render_rainclock_episode(simmod.RENDER)]
     problems = []
     if len(got) != len(expected):
         problems.append("rainclock gif: %d frames, code renders %d"
