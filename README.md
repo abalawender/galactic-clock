@@ -46,13 +46,13 @@ GIF's strip isn't empty; `micropython-check` verifies the tracked GIF
 against this exact command; needs Pillow; these GIFs are tracked, all other
 recordings stay uncommitted).
 
-![Rain-clock demo](docs/demo-rainclock.gif)
+![Matrix rain demo](docs/demo-matrix.gif)
 
 The rain-clock mode as one press plays it: the bare field pours, the clock
 phases in over ~0.3 s, holds steady with drops crossing the bright digits,
 then the exit dissolves the ink into falling drops frame by frame.
 `python3 sim/sim.py play --screen rainclock --delay 0.12
---gif docs/demo-rainclock.gif` renders the whole episode (lengths ride the
+--gif docs/demo-matrix.gif` renders the whole episode (lengths ride the
 render constants, so `--frames` doesn't apply); `sim/check_demo_gif.py` (CI)
 enforces that both GIFs match the code.
 
