@@ -220,15 +220,22 @@ def seed_co2_ring(g, n):
     FakeSCD41.SLOT_BASE = READS_PER_BUCKET * n
 
 
-def run_main_src(src, seconds, render_src=None, capture_func=None,
-                 capture_out=None, out_globals=None, preseed_co2=None):
+def run_main_src(src, seconds, module_srcs=None, capture_func=None,
+                 capture_out=None, out_globals=None, preseed_co2=None,
+                 capture_mod=None):
     """Exec one main.py source with all externals mocked; return frame list.
 
-    If capture_func is given (e.g. "draw_weather"), every call of that
-    render.* function appends a copy of the bitmap to capture_out — i.e. the
-    exact screen the ref's own main.py drew, with its own frame argument.
-    If out_globals is given, the exec'd namespace is copied into it after
-    the run (a test can then inspect main.py's module state).
+    module_srcs maps render-side module names (render/scenes/matrix) to
+    source — used by run_at/run_screen_at so a ref's main.py runs against
+    that ref's own modules; without it, main.py's `import render => scenes`
+    resolve to the working tree. If capture_func is given (e.g.
+    "draw_weather"), every call of that function appends a copy of the
+    bitmap to capture_out — i.e. the exact screen the ref's own main.py
+    drew, with its own frame argument. capture_mod hooks a module other
+    than the render one (the split moved some draw_* functions into
+    scenes.py / matrix.py). If out_globals is given, the exec'd namespace
+    is copied into it after the run (a test can then inspect main.py's
+    module state).
     """
     state = {"t": BOOT_EPOCH, "start": None}
     real_time = sys.modules.get("time")
@@ -362,10 +369,14 @@ def run_main_src(src, seconds, render_src=None, capture_func=None,
              "urequests": urequests, "ujson": ujson, "machine": machine,
              "pimoroni_i2c": pimoroni_i2c, "breakout_scd41": breakout_scd41}
     rmod = _render
-    if render_src is not None:
-        rmod = types.ModuleType("render_at_ref")
-        exec(compile(render_src, "render.py@ref", "exec"), rmod.__dict__)
-        stubs["render"] = rmod
+    for name, msrc in (module_srcs or {}).items():
+        m = types.ModuleType(name + "_at_ref")
+        exec(compile(msrc, "%s.py@ref" % name, "exec"), m.__dict__)
+        stubs[name] = m
+        if name == "render":
+            rmod = m
+    if capture_mod is not None:
+        rmod = capture_mod
     # mark the boot phase: wrap every draw_* so FakeGu.update can skip those
     # frames (tolerant of refs whose render.py has no draw_boot)
     for name in [n for n in vars(rmod) if n.startswith("draw_")]:
@@ -419,12 +430,32 @@ def run_main_src(src, seconds, render_src=None, capture_func=None,
     return g["gu"].frames
 
 
+# render-side modules a ref's main.py may import (the render split, plus the
+# historical "rain" name before the matrix rename); each is stubbed from the
+# ref itself when present, so ref runs stay self-consistent
+MODULE_PATHS = {"render": "src/render.py",
+                "scenes": "src/scenes.py",
+                "matrix": "src/matrix.py",
+                "rain": "src/rain.py"}
+
+
+def _ref_modules(ref):
+    """{module_name: source} for every render-side module the ref has."""
+    out = {}
+    for name, path in MODULE_PATHS.items():
+        s = _git_show(ref, path)
+        if s is not None:
+            out[name] = s
+    return out
+
+
 def run_at(ref, seconds):
-    """Frames from main.py (+ its own render.py) as of git ref; None if absent."""
+    """Frames from main.py (+ its own render modules) as of git ref; None if
+    main.py is absent."""
     src = _git_show(ref, "main.py")
     if src is None:
         return None
-    return run_main_src(src, seconds, render_src=_git_show(ref, "src/render.py"))
+    return run_main_src(src, seconds, module_srcs=_ref_modules(ref))
 
 
 def run_current(seconds, out_globals=None, preseed_co2=None):
@@ -444,17 +475,25 @@ def run_screen_at(ref, func, seconds):
     if src is None:
         return None
     out = []
-    run_main_src(src, seconds, render_src=_git_show(ref, "src/render.py"),
+    run_main_src(src, seconds, module_srcs=_ref_modules(ref),
                  capture_func=func, capture_out=out)
     return out or None
 
 
 def run_screen_current(func, seconds):
-    """Same as run_screen_at but for the working tree."""
+    """Same as run_screen_at but for the working tree. Capture hooks whichever
+    module owns the function now: the split moved art to scenes.py and the
+    rain family to matrix.py, so the function can live in any of the three."""
     with open(os.path.join(REPO, "main.py")) as fh:
         src = fh.read()
     out = []
-    run_main_src(src, seconds, capture_func=func, capture_out=out)
+    for mod in (_render, sys.modules.get("scenes"), sys.modules.get("matrix")):
+        if mod is not None and hasattr(mod, func):
+            run_main_src(src, seconds, capture_func=func, capture_out=out,
+                         capture_mod=mod)
+            break
+    else:
+        run_main_src(src, seconds, capture_func=func, capture_out=out)
     return out or None
 
 

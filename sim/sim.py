@@ -37,9 +37,35 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import render  # noqa: E402
+import scenes  # noqa: E402
+import matrix  # noqa: E402
 import font6_data  # noqa: E402
 
 W, H = 53, 11
+
+
+class RenderFace:
+    """Attribute facade over the split render modules (refactor: art lives in
+    scenes.py, the matrix-rain family in matrix.py, screens/primitives in
+    render.py).
+    Lets the renderers that take a module `R` (render_icons, the rain-clock
+    episode, before_after's SCREENS) address the current tree's three modules
+    and a ref's self-contained render.py with the same call sites."""
+
+    def __init__(self, *mods):
+        self._mods = mods
+
+    def __getattr__(self, name):
+        for m in self._mods:
+            try:
+                return getattr(m, name)
+            except AttributeError:
+                continue
+        raise AttributeError(name)
+
+
+# the working tree's combined render surface
+RENDER = RenderFace(render, scenes, matrix)
 
 
 class SimGraphics:
@@ -155,7 +181,7 @@ def synth_co2_hist():
 
 def make_screen_fn(args):
     if args.screen == "weather":
-        return lambda d, f: render.draw_weather(d, W, H, args.code, "%dC" % args.temp, f,
+        return lambda d, f: scenes.draw_weather(d, W, H, args.code, "%dC" % args.temp, f,
                                                 0 if args.night else 1)
     if args.screen == "clock":
         return lambda d, f: render.draw_clock(d, W, H, "21", "%02d" % (f % 60), f % 2 == 0)
@@ -172,10 +198,10 @@ def make_screen_fn(args):
     if args.screen == "message":
         return lambda d, f: render.draw_message(d, W, H, args.message)
     if args.screen == "matrix":
-        return lambda d, f: render.draw_matrix(d, W, H, f)
+        return lambda d, f: matrix.draw_matrix(d, W, H, f)
     if args.screen == "rainclock":
         # the rain pours over the clock, exactly like the board's rain mode
-        return lambda d, f: render.draw_rain_clock(
+        return lambda d, f: matrix.draw_rain_clock(
             d, W, H, "21", "%02d" % (f % 60), f % 2 == 0, f)
     raise SystemExit("unknown screen: %s" % args.screen)
 
@@ -308,12 +334,12 @@ def main():
     args = ap.parse_args()
 
     if args.screen == "icons":
-        frames = render_icons(render, ICON_ENTRIES, args.frames)
+        frames = render_icons(RENDER, ICON_ENTRIES, args.frames)
     elif args.screen == "rainclock":
         # the whole mode: fade-in -> steady pour -> exit dissolve. The
-        # episode builder derives its lengths from the render constants,
+        # episode builder derives its lengths from the rain constants,
         # so --frames does not apply here.
-        frames = render_rainclock_episode(render)
+        frames = render_rainclock_episode(RENDER)
     else:
         fn = make_screen_fn(args)
         frames = [render_frame(fn, f) for f in range(args.frames)]
