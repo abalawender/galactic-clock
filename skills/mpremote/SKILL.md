@@ -17,6 +17,24 @@ Running `mpremote exec ...` takes over the REPL and **stops the running
   (or `scripts/deploy.sh`) to return the board to the clock.
 - Ctrl-C in the REPL also kills the main loop — avoid it.
 
+## Handing the board back: soft-reset, and make it the LAST operation
+
+The clock runs unattended. Every host touch (exec, REPL attach, deploy)
+must END with the program running again:
+
+- `mpremote soft-reset` (equivalent to the board receiving a raw CTRL-D,
+  `b"\x04"`) restarts `main.py` **without re-enumerating the USB device** —
+  no re-attach dance. Use it as the final action of any REPL session that
+  halted the loop.
+- **Do not exec anything after the final soft-reset** — that halts main.py
+  again (this is how a display ends up dark after an otherwise clean
+  deploy/inspection). Verify via a PASSIVE serial listen instead: open
+  `/dev/ttyACM0` read-only and wait for output — a healthy boot prints
+  `MPY: soft reboot` hot on the heels of `sys: vsys=...` telemetry.
+- A frozen/dark matrix after a session = the board is paused at the REPL;
+  one `mpremote soft-reset` (or CTRL-D) fixes it. `machine.reset()` also
+  works but re-enumerates USB and drops the WSL attach (see above).
+
 ## Board attach / recovery
 
 Use when `/dev/ttyACM0` is missing or the REPL is unresponsive.
