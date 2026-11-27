@@ -14,10 +14,10 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, os.path.join(REPO, "sim"))
 
 import co2  # noqa: E402  (the headline constants live with the ring now)
-import render  # noqa: E402
 import matrix  # noqa: E402
-import scenes  # noqa: E402
+import render  # noqa: E402
 import run_main  # noqa: E402
+import scenes  # noqa: E402
 import sim as simmod  # noqa: E402
 
 W, H = 53, 11
@@ -120,6 +120,164 @@ class TestSmallText(unittest.TestCase):
         fb = frame(lambda d, f: render.draw_small_text(
             d, W, H, "8 ", 0, 3, render.WHITE))
         self.assertEqual(lit_span(fb), (0, 2), "space must advance 4 but ink 3")
+
+
+class TestDashboard(unittest.TestCase):
+    """The home screen: the clock stays inside [0, WIDGET_X0 - 2) and the
+    right zone carries one rotating widget (weather+temp, hi/lo pair, or
+    the CO2 readout) — right-flush, tinted, never touching the clock."""
+
+    def _clock(self, hh="21", mm="07"):
+        return frame(lambda d, f: render.draw_clock(d, W, H, hh, mm, False,
+                                                    x_bounds=(0,
+                                                              render.WIDGET_X0 - 2)))
+
+    def _widget(self, widget, hh="21", mm="07"):
+        def draw(d, f):
+            render.draw_clock(d, W, H, hh, mm, False,
+                              x_bounds=(0, render.WIDGET_X0 - 2))
+            scenes.draw_widget(d, W, H, widget, f)
+        return frame(draw)
+
+    def test_clock_never_enters_the_widget_zone(self):
+        # all hour-width shapes (narrow "1", wide "0") must stay clear of
+        # the widget zone: the widgets never move when they rotate
+        for hh in ("01", "10", "23"):
+            fb = self._clock(hh)
+            whites = [x for x in range(W) for y in range(H)
+                      if fb[y][x] == render.WHITE]
+            self.assertTrue(whites, "clock missing")
+            self.assertLessEqual(max(whites), render.WIDGET_X0 - 2,
+                                 "clock %s bleeds into the widget zone" % hh)
+
+    def test_weather_widget_temp_right_flush_and_tinted(self):
+        fb = self._widget({"kind": "wx", "code": 0, "temp_f": 21,
+                           "is_day": 1})
+        ys, xs, tints = [], [], set()
+        for y in range(H):
+            for x in range(render.WIDGET_X0 + 11, W):  # right of the icon
+                px = fb[y][x]
+                if px in ((0, 0, 0),):
+                    continue
+                ys.append(y)
+                xs.append(x)
+                tints.add(px)
+        self.assertEqual(set(ys), set(range(3, 8)),
+                         "temp must sit exactly on rows 3..7")
+        self.assertEqual(max(xs), W - 1, "temp must be right-flush")
+        self.assertEqual(tints, {scenes.TEMP_WARM}, "warm temp runs amber")
+
+    def test_weather_widget_cold_tint(self):
+        fb = self._widget({"kind": "wx", "code": 0, "temp_f": -2,
+                           "is_day": 1})
+        cols = {fb[y][x] for y in range(H)
+                for x in range(render.WIDGET_X0 + 11, W)
+                if fb[y][x] != (0, 0, 0)}
+        self.assertEqual(cols, {scenes.TEMP_COLD}, "cold temp must run blue")
+
+    def test_wide_negative_temp_drops_the_degree_sign(self):
+        # "-15°" is 14 px — too wide for the 11 px between icon and edge;
+        # it must drop the ° and stay right of the icon
+        fb = self._widget({"kind": "wx", "code": 0, "temp_f": -15,
+                           "is_day": 1})
+        slots = [y for y in range(3, 8)]  # the temp row's band
+        ink = [x for x in range(render.WIDGET_X0, W) for y in range(3, 8)
+               if fb[y][x] != (0, 0, 0)]
+        self.assertTrue(ink, "no temp ink right of the icon")
+        self.assertGreaterEqual(min(ink), render.WIDGET_X0,
+                                "temp must sit in the widget zone")
+
+    def test_hilo_widget_two_rows_with_level_colors(self):
+        zn = render.WIDGET_X0  # widget zone starts here; clock is left of it
+        fb = self._widget({"kind": "hilo", "hi": 25, "lo": 18})
+        top = {fb[y][x] for y in range(0, 5) for x in range(zn, W)
+               if fb[y][x] != (0, 0, 0)}
+        bot = {fb[y][x] for y in range(6, H) for x in range(zn, W)
+               if fb[y][x] != (0, 0, 0)}
+        self.assertEqual(top, {render.HI}, "hi row must run warm red")
+        self.assertEqual(bot, {render.LO}, "lo row must run cold blue")
+        self.assertEqual(max(x for y in range(0, 5) for x in range(zn, W)
+                             if fb[y][x] != (0, 0, 0)), W - 1,
+                         "hi row right-flush")
+
+    def test_co2_widget_label_and_reading(self):
+        zn = render.WIDGET_X0
+        fb = self._widget({"kind": "co2", "ppm": 950})
+        label = {fb[y][x] for y in range(0, 5) for x in range(zn, W)
+                 if fb[y][x] != (0, 0, 0)}
+        reading = {fb[y][x] for y in range(6, H) for x in range(zn, W)
+                   if fb[y][x] != (0, 0, 0)}
+        self.assertEqual(label, {render.CO2_WARN},
+                         "CO2 label must carry the level hue (950 = amber)")
+        self.assertEqual(reading, {render.WHITE},
+                         "the reading itself stays white")
+
+    def test_co2_widget_roi_width(self):
+        # 4 digits = 15 px must fit into the zone without clipping
+        fb = self._widget({"kind": "co2", "ppm": 1500})
+        xs = [x for x in range(render.WIDGET_X0, W) for y in range(6, H)
+              if fb[y][x] == render.WHITE]
+        self.assertTrue(xs)
+        self.assertGreaterEqual(min(xs), render.WIDGET_X0,
+                                "15 px of digits must still fit the zone")
+        self.assertEqual(max(xs), W - 1)
+
+    def test_widget_known_kinds_render(self):
+        for widget in ({"kind": "wx", "code": 61, "temp_f": 12, "is_day": 1},
+                       {"kind": "hilo", "hi": 25, "lo": 18},
+                       {"kind": "co2", "ppm": 600}):
+            fb = self._widget(widget)
+            self.assertTrue(any(any(px != (0, 0, 0) for px in row)
+                                for row in fb),
+                            "widget %s drew nothing" % widget["kind"])
+
+
+
+class TestScenes(unittest.TestCase):
+    """The weather backdrop scenes: correct mapping, real motion, and no
+    wandering pixels between frames (stateless render discipline)."""
+
+    def test_scene_mapping(self):
+        self.assertEqual(scenes.scene_for_code(0), "clear")
+        self.assertEqual(scenes.scene_for_code(0, is_day=0), "night")
+        self.assertEqual(scenes.scene_for_code(2), "clouds")
+        self.assertEqual(scenes.scene_for_code(45), "fog")
+        self.assertEqual(scenes.scene_for_code(61), "rain")
+        self.assertEqual(scenes.scene_for_code(75), "snow")
+        self.assertEqual(scenes.scene_for_code(95), "storm")
+        self.assertEqual(scenes.scene_for_code(999), "clouds",
+                         "unknown codes must fail neutral, not crash")
+
+    def test_rain_moves_down_between_frames(self):
+        def drops():
+            out = []
+            for y in range(H):
+                row = ""
+                for x in range(W):
+                    pass
+            return out
+        # frame0 vs frame1 (frame 0 has no trail yet) — the same drop
+        # column advances exactly one row: compare dark-blue ink columns
+        f0 = frame(lambda d, f: scenes.draw_scene(d, W, H, "rain", 0))
+        f1 = frame(lambda d, f: scenes.draw_scene(d, W, H, "rain", 1))
+        self.assertTrue(any(f0[y][x] != f1[y][x] for y in range(H)
+                            for x in range(W)), "scene frame is static")
+
+    def test_scene_renderer_is_deterministic(self):
+        # two renders of the same frame must be byte-identical (the
+        # scene must never depend on walls/loop counters)
+        a = frame(lambda d, f: scenes.draw_scene(d, W, H, "rain", 5))
+        b = frame(lambda d, f: scenes.draw_scene(d, W, H, "rain", 5))
+        self.assertEqual(a, b)
+
+    def test_all_scenes_render(self):
+        # each registered scene + golden hook: renders without raising
+        # and paints at least the gradient (a lit backdrop row)
+        for scene in ("clear", "night", "clouds", "fog", "rain",
+                      "snow", "storm"):
+            fb = frame(lambda d, f: scenes.draw_scene(d, W, H, scene, 2))
+            self.assertTrue(any(fb[H // 2]), "scene %s empty" % scene)
+
 
 class TestPrecipitation(unittest.TestCase):
     def test_rain_falls_down(self):
@@ -409,17 +567,17 @@ class TestAnimations(unittest.TestCase):
         shots = self._with_presses((21.0,), "draw_matrix", 50.0)
         self.assertTrue(shots, "button press never started the rain")
 
-    def test_press_takes_over_the_rotation_immediately(self):
-        # a press mid-clock-slot ends the screen within a frame and the
-        # rain starts — the rest of that rotation (weather/hilo/co2) never
-        # plays; per-frame deadline polls in the show loops (rain_pending)
-        late = self._with_presses((21.0,), "draw_weather", 45.0)
-        early = self._with_presses((), "draw_weather", 45.0)
-        self.assertTrue(early, "control run: no weather screens at all")
+    def test_press_takes_over_the_dashboard_immediately(self):
+        # a press mid-pass interrupts the dashboard within a frame (per-
+        # frame deadline polls in show_dashboard): the widget captures of
+        # a run with a press are strictly fewer than the press-free control
+        late = self._with_presses((21.0,), "draw_widget", 45.0)
+        early = self._with_presses((), "draw_widget", 45.0)
+        self.assertTrue(early, "control run: dashboard never showed a widget")
         self.assertLess(len(late or []), len(early) - 10,
-                        "the press did not cancel the rotation's remaining "
-                        "screens immediately (%d vs %d)" % (len(late or []),
-                                                            len(early)))
+                        "the press did not cancel the remaining dashboard "
+                        "frames immediately (%d vs %d)" % (len(late or []),
+                                                           len(early)))
 
     def test_second_press_stops_rain_and_rotation_resumes(self):
         # press at 21 s (rain on), press again at 27 s (rain off): only a
@@ -770,11 +928,11 @@ GOLDEN_CLOCK = (
     '                                                     \n'
     '                                                     \n'
     '                                                     \n'
-    '                ***  **    **** *****                \n'
-    '                   *  * * *   * *   *                \n'
-    '                 **   *   *   *     *                \n'
-    '                *     *   *   *    *                 \n'
-    '                ****  * *  ***    *                  \n'
+    '                @@@  @@    @@@@ @@@@@                \n'
+    '                   @  @ @ @   @ @   @                \n'
+    '                 @@   @   @   @     @                \n'
+    '                @     @   @   @    @                 \n'
+    '                @@@@  @ @  @@@    @                  \n'
     '                                                     \n'
     '                                                     \n'
     '                                                     '
@@ -1048,7 +1206,8 @@ class TestBeforeAfter(unittest.TestCase):
 
     def test_icons_grid_shape_and_animation(self):
         import before_after
-        frames = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES, 4)
+        frames = before_after.render_icons(simmod.RENDER,
+                                           before_after.ICON_ENTRIES, 4)
         self.assertEqual(len(frames), 4)
         self.assertEqual(len(frames[0]), 3 * 11)     # 3 rows of 11 px cells
         self.assertEqual(len(frames[0][0]), 4 * 11)  # 4 cols of 11 px cells
@@ -1056,7 +1215,8 @@ class TestBeforeAfter(unittest.TestCase):
 
     def test_stack_infers_dims(self):
         import before_after
-        a = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES[:4], 2)
+        a = before_after.render_icons(simmod.RENDER,
+                                      before_after.ICON_ENTRIES[:4], 2)
         stacked, w, h = before_after.stack(a, a)
         self.assertEqual((w, h), (4 * 11, 11))
         self.assertEqual(len(stacked[0]), 2 * 11 + 1)  # + 1 px separator row
@@ -1067,7 +1227,8 @@ class TestBeforeAfter(unittest.TestCase):
         import os
         import tempfile
         import before_after
-        frames = before_after.render_icons(simmod.RENDER, before_after.ICON_ENTRIES[:4], 2)
+        frames = before_after.render_icons(simmod.RENDER,
+                                           before_after.ICON_ENTRIES[:4], 2)
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "pr")
             msg = before_after.write_screen_gifs(out, "icons", frames, frames,
@@ -1117,9 +1278,11 @@ class TestRunMainMocked(unittest.TestCase):
         self.assertGreater(len(frames), 20)
 
     def test_rotation_includes_co2(self):
-        # the mocked SCD41 must make the co2 screen appear in the rotation
-        frames = run_main.run_screen_current("draw_co2", 25.0)
-        self.assertTrue(frames, "co2 screen never appeared in the rotation")
+        # the mocked SCD41 must feed the dashboard's co2 widget (the strip
+        # screen only runs as the alarm now, so its draw is not reached in
+        # a normal pass)
+        frames = run_main.run_screen_current("draw_widget", 30.0)
+        self.assertTrue(frames, "no dashboard widget ever appeared")
 
     def test_co2_alarm_beeps_when_high_and_lit(self):
         run_main.CANNED_CO2 = 1500

@@ -43,6 +43,12 @@ CO2_BAD = (255, 60, 60)
 
 TEXT_Y = 2
 
+# the dashboard's widget zone: one right-anchored widget (weather icon +
+# temp, hi/lo pair, or the CO2 readout) that rotates every few seconds while
+# the clock stays in [0, WIDGET_X0 - 2) — the zone keeps a fixed width so
+# widgets never move when they rotate
+WIDGET_X0 = 31
+
 
 def clear(d, w, h):
     d.set_pen(d.create_pen(*BLACK))
@@ -101,12 +107,17 @@ def draw_small_text(d, w, h, s, x, y, color):
         x += gw + 1
 
 
-def draw_clock(d, w, h, hh, mm, blink, color=None):
-    # color=None keeps the rotation's clock-cyan; the rain overlay passes the
-    # bright rain-white so the digits pop over the field
+def draw_clock(d, w, h, hh, mm, blink, color=WHITE, x_bounds=None):
+    # white digits (the dashboard's home color); callers pass an override
+    # for special surfaces (the rain overlay used to run dimmer tints)
+    # x_bounds=(lo, hi): center inside [lo, hi] instead of the full frame
+    # — the dashboard cedes the columns its neighbors (gauge, temp) take
     colon_adv = 3  # reserved px for the colon, keeps layout stable
     tw = d.measure_text(hh, 1) + colon_adv + d.measure_text(mm, 1)
-    x = (w - tw) // 2
+    # no bounds -> the historical centering (0..w, the integer floor lands
+    # the odd remainder on the right); bounds are inclusive pixel columns
+    lo, hi = (0, w) if x_bounds is None else x_bounds
+    x = lo + (hi - lo - tw) // 2
     d.set_pen(d.create_pen(*(color or CLOCK)))
     d.text(hh, x, TEXT_Y, scale=1)
     if blink:  # two pixels, 1 Hz blink driven by time.ticks_ms() on the board

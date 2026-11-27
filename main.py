@@ -3,24 +3,26 @@
 Connects to WiFi (credentials in /secrets.py, not committed), syncs the RTC
 via NTP (clock on screen), fetches the forecast from open-meteo (no API key
 needed), reads a local SCD41 CO2 sensor over I2C (breakout_scd41 is frozen
-into Pimoroni's MicroPython), and rotates the screens on the 53x11 matrix:
-clock, weather icon + temperature, high/low, CO2 ppm. Button A toggles the
+into Pimoroni's MicroPython), and shows the dashboard: the clock always
+visible on the left on plain black, one widget (weather
+icon + temp, hi/lo, CO2 ppm) rotating on the right every 8 s. Button A
+toggles the
 matrix-rain animation mode (fragments of green code falling full-screen),
 which then runs for two minutes (a second press stops it early) before the
-regular rotation resumes. The rain keeps a persistent frame tick across
+dashboard resumes. The rain keeps a persistent frame tick across
 runs. Board telemetry
-(ambient light, die temperature) is logged over UART each rotation, and
+(ambient light, die temperature) is logged over UART each pass, and
 VSYS once at boot with the radio powered down (GP29 is the Pico W radio's
 SPI CS, so it is only measurable with WLAN off). A boot/loading screen is
 shown while WiFi connects so the matrix is never blank at startup. The clock
-screen is only shown when the RTC is trustworthy — NTP-synced at least once
+is only drawn when the RTC is trustworthy — NTP-synced at least once
 this boot, or already reading >= 2026 (a soft reset keeps the RTC running);
-otherwise its slot shows "no ntp" instead of a wrong time. If WiFi could
+otherwise the dashboard shows "no ntp" instead of a wrong time. If WiFi could
 not connect at boot (or drops later) it is retried periodically in the loop,
 and a reconnect re-runs the NTP sync. CO2 readings are logged to an
 in-RAM timestamped ring (no persistence: any reset or power cycle
-rebuilds it from scratch) driving the bottom-edge hue strip on the
-co2 screen.
+rebuilds it from scratch); the full co2 history screen runs only as the
+alarm (fresh reading >= CO2_RED_PPM takes the whole screen and beeps).
 
 All drawing lives in render.py (pure, board-independent) so it can also run in
 the host simulator: python3 sim/sim.py play --screen weather --code 61
@@ -54,6 +56,7 @@ from weather import Weather
 
 RTC_TRUST_YEAR = 2026  # an unsynced RP2040 RTC boots at 2021-01-01; a synced one is >= 2026
 WIFI_RETRY_S = 60      # retry a failed/dropped wifi connect at most this often
+WIDGET_S = 8           # how long each dashboard widget shows before the next
 
 # Button A toggles the matrix rain. The pin comes from the frozen galactic
 # class — the board's buttons are NOT GP6/7/8/9 (A=0, B=1, C=3, D=6; verified
@@ -155,55 +158,60 @@ def connect_wifi():
     return wlan
 
 
-def show_weather(wx, seconds):
-    code = wx["current"]["weather_code"]
-    temp = "%dC" % round(wx["current"]["temperature_2m"])
-    is_day = wx["current"].get("is_day", 1)
+def show_dashboard(seconds):
+    """The home screen and the only data screen: the clock always visible on
+    the left, ONE widget on the right that rotates on a fixed wall-clock
+    cadence (weather icon + temp, hi/lo pair, CO2 readout) — on plain black,
+    no backdrop scene (the sparse LED matrix reads those as gap artifacts;
+    the widgets carry the screen). Widgets whose backing service has no
+    data yet drop out of the rotation instead of drawing blanks; with none
+    at all (fresh boot, no wifi) the clock carries the screen alone."""
     end = time.time() + seconds
     frame = 0
-    # every show loop polls the button-A deadline (see rain_pending): a
-    # press mid-rotation ends this screen within a frame and the rain
-    # starts right away instead of at the next slot boundary
-    while time.time() < end and not rain_pending():
-        render.clear(d, W, H)
-        # frame must advance by exactly 1 per shown frame: time.time() is int
-        # seconds on this build, so int(time.time()*3) jumps 0,3,6,9... and
-        # the drops appear to fall upwards
-        scenes.draw_weather(d, W, H, code, temp, frame, is_day)
-        frame += 1
-        gu.update(d)
-        time.sleep(0.15)
-
-
-def show_clock(seconds):
-    end = time.time() + seconds
     while time.time() < end and not rain_pending():
         # localtime() is UTC on this build — apply the TZ offset ourselves
         t = time.localtime(time.time() + tz.utc_offset(TZ, time.time()))
-        # 1 Hz blink from ticks_ms (time.time() is int on this build)
+        wx_now = weather.current()
+        ppm = co2.current()
         render.clear(d, W, H)
-        render.draw_clock(d, W, H, "%02d" % t[3], "%02d" % t[4],
-                          time.ticks_ms() % 1000 < 500)
+        if wx_now is not None:
+            cur = wx_now["current"]
+            widgets = (
+                {"kind": "wx", "code": cur["weather_code"],
+                 "temp_f": cur["temperature_2m"],
+                 "is_day": cur.get("is_day", 1)},
+                {"kind": "hilo",
+                 "hi": wx_now["daily"]["temperature_2m_max"][0],
+                 "lo": wx_now["daily"]["temperature_2m_min"][0]},
+            )
+        else:
+            widgets = ()
+        if ppm is not None:
+            widgets += ({"kind": "co2", "ppm": ppm},)
+        if rtc_trusted():
+            # 1 Hz blink from ticks_ms (time.time() is int on this build)
+            render.draw_clock(d, W, H, "%02d" % t[3], "%02d" % t[4],
+                              time.ticks_ms() % 1000 < 500,
+                              x_bounds=(0, render.WIDGET_X0 - 2))
+        else:
+            # a fresh boot before NTP: a wrong time is worse than a message
+            render.draw_message(d, W, H, "no ntp")
+        if widgets:
+            # rotate on the wall clock so the widget never depends on how
+            # long a pass sleeps; the strip is stable across loop hiccups
+            widget = widgets[(time.time() // WIDGET_S) % len(widgets)]
+            scenes.draw_widget(d, W, H, widget, frame)
         gu.update(d)
+        frame += 1
         time.sleep(0.2)
 
 
-def show_hilo(wx, seconds):
-    hi = "%d" % round(wx["daily"]["temperature_2m_max"][0])
-    lo = "%d" % round(wx["daily"]["temperature_2m_min"][0])
-    end = time.time() + seconds
-    while time.time() < end and not rain_pending():
-        render.clear(d, W, H)
-        render.draw_hilo(d, W, H, hi, lo)
-        gu.update(d)
-        time.sleep(0.2)
-
-
-# --- CO2 history ring (in-RAM) -----------------------------------------------
-# The ring itself (bucket math, slot logic, the raw-reading cache) lives in
-# co2.py; main.py only owns the single instance.
+# --- service instances (module level: the view functions read them) ---------
+# co2's ring math lives in co2.py, the forecast cache in weather.py; this
+# file owns the single instances (and nothing else).
 
 co2 = Co2Ring()
+weather = Weather(LOCATION_LAT, LOCATION_LON, TZ)
 
 
 def show_co2(ppm, seconds, alarm=False, hist=None):
@@ -343,7 +351,7 @@ def maybe_show_rain(sensor=None):
             # belt and braces: the pen memo is a rebuildable cache — if a
             # frame ever runs out of heap, drop it (the next frame
             # repopulates it) instead of erroring the whole loop
-            render._PEN_MEMO.clear()
+            matrix._PEN_MEMO.clear()
             gc.collect()
         anim_frame += 1
         gu.update(d)
@@ -421,34 +429,20 @@ def show_text(msg, seconds):
 
 
 def run_pass(sensor, wx):
-    """One full rotation pass, in fixed display order: the clock, the
-    weather pages, then the co2 readout. The per-screen freshness checks
-    live here (the screens themselves are pure renderers); adding a screen
-    means one line here, not a loop restructure. Keeps the pass as data:
-    (screen, args) pairs, so the sequence reviews as a unit."""
-    if rtc_trusted():
-        show_clock(5)
-    else:
-        # never NTP-synced and RTC still < 2026 (fresh boot): showing
-        # the clock would display a wrong time — message instead
-        show_text("no ntp", 5)
-    maybe_show_rain(sensor)
-    if wx is not None:
-        show_weather(wx, 5)
-        show_hilo(wx, 5)
-    else:
-        show_text("no weather", 5)
-    maybe_show_rain(sensor)
+    """One loop pass: sample the CO2 sensor, then show the dashboard (the
+    clock + one rotating widget — the whole rotation now lives inside the
+    dashboard's widget cadence). The co2 strip screen only runs as the
+    alarm: a fresh reading at/above CO2_RED_PPM takes the full screen
+    (reading + history strip) and beeps, then the dashboard resumes."""
+    # sample first: the widget set exists as soon as the sensors do, so the
+    # FIRST dashboard pass already carries a co2 widget
     fresh_ppm = co2.sample(sensor, time)
-    hist = co2.history()
-    if co2.current() is not None:
-        # the number is the latest raw reading (up to 3 min fresher
-        # than the newest committed bucket — that lag lives in the
-        # strip only); the alarm fires inside show_co2 right after
-        # the first frame, so the beep overlaps the screen instead
-        # of preceding it and only rides a pass with a fresh reading
-        show_co2(co2.current(), 5, alarm=fresh_ppm is not None,
-                 hist=hist)
+    if fresh_ppm is not None and fresh_ppm >= render.CO2_RED_PPM:
+        # the number is the latest raw reading (up to 3 min fresher than
+        # the newest committed bucket — that lag lives in the strip only)
+        show_co2(co2.current(), 5, alarm=True, hist=co2.history())
+    show_dashboard(WIDGET_S)
+    maybe_show_rain(sensor)
 
 
 def main():
@@ -475,7 +469,6 @@ def main():
             print("scd41: not found on i2c")
     except Exception as e:
         print("scd41 init failed:", e)
-    weather = Weather(LOCATION_LAT, LOCATION_LON, TZ)
     # re-syncs the RTC every 6 h while the clock runs; a boot sync that
     # failed only defers the first in-loop attempt by the back-off, not
     # a full interval (the clock slot must not blank for hours)

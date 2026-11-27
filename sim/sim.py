@@ -163,6 +163,31 @@ def co2_script_ppm(i):
 
 CO2_READS_PER_BUCKET = 12  # co2_script_ppm readings per 3-minute slot (15 s)
 
+# frames a dashboard preview shows one widget before rotating (print/previews
+# want all of them in a short --frames run)
+WIDGET_PREVIEW_FRAMES = 8
+
+
+def draw_dashboard_preview(d, f, args):
+    """--screen dashboard: the board's home screen with canned values, drawn
+    exactly like main.py's show_dashboard (scene + clock + one widget)."""
+    is_day = 0 if args.night else 1
+    scenes.draw_scene(d, W, H, scenes.scene_for_code(args.code, is_day), f)
+    widgets = (
+        {"kind": "wx", "code": args.code, "temp_f": args.temp,
+         "is_day": is_day},
+        {"kind": "hilo", "hi": args.hi, "lo": args.lo},
+        {"kind": "co2", "ppm": args.ppm},
+    )
+    render.draw_clock(d, W, H, "21", "%02d" % (f % 60), f % 2 == 0,
+                      x_bounds=(0, render.WIDGET_X0 - 2))
+    if args.widget:  # pinned: preview one widget's layout in every frame
+        scenes.draw_widget(d, W, H, widgets[["wx", "hilo", "co2"].index(
+            args.widget)], f)
+    else:  # rotate like the board does (8 s wall clock; here 8 frames)
+        scenes.draw_widget(d, W, H, widgets[f // WIDGET_PREVIEW_FRAMES % 3],
+                           f)
+
 
 def synth_co2_hist():
     """Synthetic ring contents for the co2 screen preview: the canned
@@ -180,6 +205,12 @@ def synth_co2_hist():
 
 
 def make_screen_fn(args):
+    if args.screen == "dashboard":
+        # the board's home screen: render.draw_clock + scenes.draw_widget
+        # composed exactly like main.py's show_dashboard; the scene behind
+        # it depends on --code. With widget=None the three widgets rotate
+        # every WIDGET_FRAMES frames; --widget pins one for close inspection.
+        return lambda d, f: draw_dashboard_preview(d, f, args)
     if args.screen == "weather":
         return lambda d, f: scenes.draw_weather(d, W, H, args.code, "%dC" % args.temp, f,
                                                 0 if args.night else 1)
@@ -314,14 +345,17 @@ def main():
                     help="play: animate in terminal; print: plain ASCII frames "
                          "to stdout (no escape codes)")
     ap.add_argument("--screen", default="weather",
-                    choices=["weather", "clock", "hilo", "co2", "boot", "message",
-                             "matrix", "rainclock", "icons"])
+                    choices=["dashboard", "weather", "clock", "hilo", "co2",
+                             "boot", "message", "matrix", "rainclock", "icons"])
     ap.add_argument("--code", type=int, default=61, help="WMO weather code (weather screen)")
     ap.add_argument("--temp", type=int, default=21, help="current temperature C")
     ap.add_argument("--night", action="store_true", help="weather screen: night (moon)")
     ap.add_argument("--hi", type=int, default=25)
     ap.add_argument("--lo", type=int, default=18)
     ap.add_argument("--ppm", type=int, default=812, help="CO2 ppm (co2 screen)")
+    ap.add_argument("--widget", default=None,
+                    help="dashboard screen: pin a widget (wx/hilo/co2) "
+                         "instead of rotating")
     ap.add_argument("--label", default=None,
                     help="fixed stage label (boot screen); default cycles boot/wifi/ntp/weather")
     ap.add_argument("--message", default="no weather")
