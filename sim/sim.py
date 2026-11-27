@@ -170,9 +170,8 @@ WIDGET_PREVIEW_FRAMES = 8
 
 def draw_dashboard_preview(d, f, args):
     """--screen dashboard: the board's home screen with canned values, drawn
-    exactly like main.py's show_dashboard (scene + clock + one widget)."""
+    exactly like main.py's show_dashboard (plain black + clock + widget)."""
     is_day = 0 if args.night else 1
-    scenes.draw_scene(d, W, H, scenes.scene_for_code(args.code, is_day), f)
     widgets = (
         {"kind": "wx", "code": args.code, "temp_f": args.temp,
          "is_day": is_day},
