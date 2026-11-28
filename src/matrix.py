@@ -3,7 +3,8 @@ machinery, and the rain-clock overlay (matrix mode's entry fade and exit
 dissolve). Deterministic in the `frame` tick; no board imports here.
 """
 
-from render import TEXT_Y, clear, draw_clock
+from render import (CLOCK_COLON, CLOCK_GLYPHS, CLOCK_SLOT, CLOCK_W, TEXT_Y,
+                    clear, clock_digit_x, draw_clock)
 
 
 # --- matrix rain --------------------------------------------------------------
@@ -320,30 +321,21 @@ def _clock_ink(d, w, h, hh, mm):
     if _INK_CACHE is not None and _INK_CACHE[0] == key:
         return _INK_CACHE[1]
     ink = []
-    mhh = d.measure_text(hh, 1)
-    base_x = ((w - (mhh + 3 + d.measure_text(mm, 1))) // 2)
-    for base, s in ((base_x, hh), (base_x + mhh + 3, mm)):
-        cx = base
-        for ch in s:
-            o = ord(ch) - 48
-            if 0 <= o <= 9:
-                cols = _DIGIT_GLYPHS[ch]
-                gw = _DIGIT_WIDTHS[o]
-                for col in range(gw):
-                    bits = cols[col]
-                    for row in range(6):
-                        if bits >> row & 1:
-                            px = cx + col
-                            py = TEXT_Y + row
-                            if py < h:
-                                hs = _hash16(px + py * w, 4)
-                                ink.append((
-                                    px, py,
-                                    hs % MATRIX_STAGGER_STEPS,
-                                    1 + (hs >> 7) % 2))
-                cx += gw + 1   # one column of glyph + spacing, like font6
-            else:
-                cx += 2        # gaps advance like measure_text
+    slots = clock_digit_x((w - CLOCK_W) // 2)
+    for base, s in ((slots[0], hh), (slots[2], mm)):
+        for i, ch in enumerate(s):
+            px0 = base + i * CLOCK_SLOT
+            for r, bits in enumerate(CLOCK_GLYPHS[ch]):
+                for c in range(5):
+                    if bits >> (4 - c) & 1:
+                        px = px0 + c
+                        py = TEXT_Y + r
+                        if py < h:
+                            hs = _hash16(px + py * w, 4)
+                            ink.append((
+                                px, py,
+                                hs % MATRIX_STAGGER_STEPS,
+                                1 + (hs >> 7) % 2))
     _INK_CACHE = (key, ink)
     return ink
 

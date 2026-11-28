@@ -55,6 +55,27 @@ def clear(d, w, h):
     d.rectangle(0, 0, w, h)
 
 
+CLOCK_SLOT = 6    # every big-clock digit sits in its own fixed 6 px slot:
+                  # bitmap6 ink is <= 5 wide, so a slot always keeps the
+                  # 1 px minimum gap (two adjacent 5-wide digits — "48" —
+                  # must not touch), and the layout cannot move when the
+                  # displayed digits change
+CLOCK_COLON = 2   # reserved px between the HH and MM blocks: 1 pad either
+                  # side of the 1-ink-col dot — so the dot sits exactly 1 px
+                  # from the digit ink on both sides
+CLOCK_W = (2 * CLOCK_SLOT + CLOCK_COLON + 2 * CLOCK_SLOT)  # 'HH:MM' block
+
+
+def clock_digit_x(x0):
+    """Fixed columns (ink left edges) of the four clock digits from the
+    block origin x0: (hh_tens, hh_units, mm_tens, mm_units). Shared by
+    draw_clock and the rain-clock's dissolve ink map."""
+    return (x0,
+            x0 + CLOCK_SLOT,
+            x0 + 2 * CLOCK_SLOT + CLOCK_COLON,
+            x0 + 3 * CLOCK_SLOT + CLOCK_COLON)
+
+
 # 3x5 overlay glyphs for small secondary text (the dashboard's temperature
 # and the like) — one row tuple per glyph, bit 2 of a row = the left pixel.
 # Matches the design reference (docs/reference/, local); advance is a fixed
@@ -74,6 +95,23 @@ _OVL_GLYPHS = {
 # leave a stable creature corridor between the gauge and the clock
 _OVL_WIDTHS = {"°": 2}
 _OVL_ADV = 4  # advance of a 3-wide glyph incl. its 1-px gap
+
+# the clock's digit face: a real 5x7 font — seven rows tall, ink left
+# edge at the slot origin (see draw_clock); classic LED digit shapes,
+# ours rather than Pimoroni's bitmap6 so the face is 7 rows (bitmap6's
+# are 6) and the digits read bigger on the dashboard
+CLOCK_GLYPHS = {
+    "0": (0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110),
+    "1": (0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110),
+    "2": (0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111),
+    "3": (0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110),
+    "4": (0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010),
+    "5": (0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110),
+    "6": (0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110),
+    "7": (0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000),
+    "8": (0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110),
+    "9": (0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100),
+}
 
 
 def small_text_width(s):
@@ -108,23 +146,22 @@ def draw_small_text(d, w, h, s, x, y, color):
 
 
 def draw_clock(d, w, h, hh, mm, blink, color=WHITE, x_bounds=None):
-    # white digits (the dashboard's home color); callers pass an override
-    # for special surfaces (the rain overlay used to run dimmer tints)
-    # x_bounds=(lo, hi): center inside [lo, hi] instead of the full frame
-    # — the dashboard cedes the columns its neighbors (gauge, temp) take
-    colon_adv = 3  # reserved px for the colon, keeps layout stable
-    tw = d.measure_text(hh, 1) + colon_adv + d.measure_text(mm, 1)
-    # no bounds -> the historical centering (0..w, the integer floor lands
-    # the odd remainder on the right); bounds are inclusive pixel columns
+    """The big clock: 5x7 digits in fixed slots (the layout never moves),
+    the colon as two drawn dots. x_bounds=(lo, hi): center inside [lo, hi]
+    instead of the full frame."""
     lo, hi = (0, w) if x_bounds is None else x_bounds
-    x = lo + (hi - lo - tw) // 2
+    x0 = lo + (hi - lo - CLOCK_W) // 2
     d.set_pen(d.create_pen(*(color or CLOCK)))
-    d.text(hh, x, TEXT_Y, scale=1)
+    for ch, sx in zip(hh + mm, clock_digit_x(x0)):
+        for r, bits in enumerate(CLOCK_GLYPHS[ch]):
+            py = TEXT_Y + r
+            for c in range(5):
+                if bits >> (4 - c) & 1:
+                    d.pixel(sx + c, py)
     if blink:  # two pixels, 1 Hz blink driven by time.ticks_ms() on the board
-        cx = x + d.measure_text(hh, 1) + 1
-        d.pixel(cx, 4)
-        d.pixel(cx, 7)
-    d.text(mm, x + d.measure_text(hh, 1) + colon_adv, TEXT_Y, scale=1)
+        cx = x0 + 2 * CLOCK_SLOT  # 1 empty px after the HH ink, 1 before MM
+        d.pixel(cx, TEXT_Y + 2)
+        d.pixel(cx, TEXT_Y + 5)
 
 
 def _arrow(d, x, y, up):
