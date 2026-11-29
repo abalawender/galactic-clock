@@ -1063,20 +1063,81 @@ class TestCO2HistoryScreen(unittest.TestCase):
                          % (H // 2,))
 
 
+class _StubScd41:
+    """Deterministic SCD41 double: always ready, one fixed ppm reading."""
+
+    def __init__(self, ppm):
+        self.ppm = ppm
+
+    def ready(self):
+        return True
+
+    def measure(self):
+        return float(self.ppm), 21.5, 45.0
+
+
+class _StepClock:
+    """`time` double whose time() steps by `step` on every call — at the
+    default 16 s each sample() call clears the 15 s cadence guard."""
+
+    def __init__(self, step=16):
+        self.now = 1000000
+        self.step = step
+
+    def time(self):
+        self.now += self.step
+        return self.now
+
+
 class TestCO2Ring(unittest.TestCase):
     """The in-RAM CO2 ring: 3-minute bucket means, fed by the mocked
-    rotation, while the big readout tracks every raw reading."""
+    rotation, while the big readout tracks every raw reading. A fresh
+    ring gates its readings on the sensor's startup settling."""
+
+    def test_warmup_gates_on_time_not_read_count(self):
+        # the SCD41 settles on its own 5 s clock however often it is
+        # polled, so the gate is wall-clock from the first reading: the
+        # ring's fastest cadence (15 s pulls) and a slow loop (60 s
+        # pulls) must lift it at the same epoch
+        for step in (15, 60):
+            ring = co2.Co2Ring()
+            clock = _StepClock(step)
+            self.assertIsNone(ring.sample(_StubScd41(1500), clock),
+                              "the anchor reading was stored")
+            until = clock.now + co2.CO2_WARMUP_S
+            while clock.now < until - step:
+                self.assertIsNone(ring.sample(_StubScd41(1500), clock),
+                                  "a settling reading was stored")
+            self.assertIsNone(ring.current(),
+                              "a settling reading reached the readout")
+            self.assertEqual(ring.history(), [],
+                             "a settling reading reached the ring")
+            # the first reading at/after the epoch is stored
+            self.assertEqual(ring.sample(_StubScd41(1234), clock), 1234,
+                             "the gate did not lift at CO2_WARMUP_S")
+            self.assertEqual(ring.current(), 1234,
+                             "the readout must track raw reads once warm")
+
+    def test_restore_lifts_the_warmup_gate(self):
+        # restore() models a board that has been running (sim preseed):
+        # the settling gate must not apply to it
+        ring = co2.Co2Ring()
+        ring.restore([(100000, 800)])
+        self.assertEqual(ring.sample(_StubScd41(1234), _StepClock()), 1234,
+                         "a restored ring still gated readings")
 
     def test_rotation_commits_bucket_means_every_three_minutes(self):
         run_main.CANNED_CO2 = 1000  # pin so each bucket mean is exact
         try:
             out = {}
-            run_main.run_current(470.0, out_globals=out)
+            # 590 s: the boot settling gate holds the first ~180 s; the
+            # remaining span must still cross two 3-minute buckets
+            run_main.run_current(590.0, out_globals=out)
         finally:
             run_main.CANNED_CO2 = None
         ring = out["co2"]
         self.assertGreaterEqual(len(ring.history()), 2,
-                                "470 s of rotation committed <2 buckets")
+                                "590 s of rotation committed <2 buckets")
         self.assertEqual([ppm for _, ppm in ring.history()],
                          [1000] * len(ring.history()),
                          "ring entries must be bucket means, not raw tags")
@@ -1087,8 +1148,12 @@ class TestCO2Ring(unittest.TestCase):
                 for g in gaps),
             "committed buckets off the wall-clock grid: %s" % (gaps,))
 
-    def test_readout_tracks_raw_reads_before_first_bucket(self):
-        run_main.CANNED_CO2 = 1111
+    def test_boot_warmup_gates_settling_readings(self):
+        # the SCD41's startup settling is untrustworthy (it can spike high
+        # shortly after boot): nothing may reach the readout, the ring, or
+        # the alarm while the settling window holds
+        run_main.CANNED_CO2 = 1500  # an alarm-grade transient at boot
+        run_main.FakeChannel.beeps = 0
         try:
             out = {}
             run_main.run_current(40.0, out_globals=out)
@@ -1096,8 +1161,10 @@ class TestCO2Ring(unittest.TestCase):
             run_main.CANNED_CO2 = None
         ring = out["co2"]
         self.assertEqual(len(ring.history()), 0, "a bucket committed inside 180 s")
-        self.assertEqual(ring.current(), 1111,
-                         "the live readout missed the raw reading")
+        self.assertIsNone(ring.current(),
+                          "a boot-transient reading reached the readout")
+        self.assertEqual(run_main.FakeChannel.beeps, 0,
+                         "a boot-transient reading alarmed")
 
     def test_preseeded_ring_starts_with_history(self):
         out = {}
@@ -1255,7 +1322,10 @@ class TestDemoGif(unittest.TestCase):
 
 
 class TestRunMainMocked(unittest.TestCase):
-    """The real main.py under full mocks (hardware/internet/time stubbed)."""
+    """The real main.py under full mocks (hardware/internet/time stubbed).
+    The alarm tests preseed the co2 ring: preseed's restore() models a
+    warmed-up board, and without it the boot settling gate would eat
+    every reading inside these short runs."""
 
     def test_current_rotation_runs(self):
         frames = run_main.run_current(16.0)
@@ -1281,16 +1351,30 @@ class TestRunMainMocked(unittest.TestCase):
     def test_rotation_includes_co2(self):
         # the mocked SCD41 must feed the dashboard's co2 widget (the strip
         # screen only runs as the alarm now, so its draw is not reached in
-        # a normal pass)
-        frames = run_main.run_screen_current("draw_widget", 30.0)
-        self.assertTrue(frames, "no dashboard widget ever appeared")
+        # a normal pass). Capture draw_widget dispatches and require the
+        # co2 frame among them, so wx/hilo draws cannot mask a co2
+        # regression; only the widget zone is compared (the clock owns the
+        # left). CANNED pins the reading so the co2 frame is reproducible,
+        # preseed skips the boot settling gate
+        run_main.CANNED_CO2 = 812
+        try:
+            frames = run_main.run_screen_current("draw_widget", 30.0,
+                                                 preseed_co2=1)
+        finally:
+            run_main.CANNED_CO2 = None
+        ref = frame(lambda d, f: scenes.draw_widget(
+            d, W, H, {"kind": "co2", "ppm": 812}, 0))
+        x0 = render.WIDGET_X0 - 1  # right of the clock's x_bounds
+        self.assertIn([row[x0:] for row in ref],
+                      [[row[x0:] for row in fb] for fb in frames],
+                      "the co2 widget never drew")
 
     def test_co2_alarm_beeps_when_high_and_lit(self):
         run_main.CANNED_CO2 = 1500
         run_main.CANNED_LIGHT = 100.0
         run_main.FakeChannel.beeps = 0
         try:
-            run_main.run_current(22.0)
+            run_main.run_current(22.0, preseed_co2=1)
         finally:
             run_main.CANNED_CO2 = None
             run_main.CANNED_LIGHT = 2048.0
@@ -1303,7 +1387,7 @@ class TestRunMainMocked(unittest.TestCase):
             run_main.CANNED_LIGHT = light
             run_main.FakeChannel.beeps = 0
             try:
-                run_main.run_current(22.0)
+                run_main.run_current(22.0, preseed_co2=1)
             finally:
                 run_main.CANNED_CO2 = None
                 run_main.CANNED_LIGHT = 2048.0
@@ -1317,7 +1401,7 @@ class TestRunMainMocked(unittest.TestCase):
             run_main.CANNED_LIGHT = light
             run_main.FakeChannel.beeps = 0
             try:
-                run_main.run_current(22.0)
+                run_main.run_current(22.0, preseed_co2=1)
             finally:
                 run_main.CANNED_CO2 = None
                 run_main.CANNED_LIGHT = 2048.0
@@ -1325,27 +1409,17 @@ class TestRunMainMocked(unittest.TestCase):
                              "ALS=%s beeps=%s want %s"
                              % (light, run_main.FakeChannel.beeps, want_beeps))
 
-    def test_co2_alarm_silent_when_low(self):
-        run_main.CANNED_CO2 = 800
-        run_main.CANNED_LIGHT = 100.0
-        run_main.FakeChannel.beeps = 0
-        try:
-            run_main.run_current(22.0)
-        finally:
-            run_main.CANNED_CO2 = None
-            run_main.CANNED_LIGHT = 2048.0
-        self.assertEqual(run_main.FakeChannel.beeps, 0)
-
     def test_co2_alarm_threshold_is_red_level(self):
         # the audible alarm must fire exactly at the ppm level that turns
-        # the CO2 font red (render.CO2_RED_PPM)
+        # the CO2 font red (render.CO2_RED_PPM); the RED-1 leg also covers
+        # "a normal room reading never alarms" (maximal below-threshold)
         for ppm, want_beeps in ((render.CO2_RED_PPM, True),
                                 (render.CO2_RED_PPM - 1, False)):
             run_main.CANNED_CO2 = ppm
             run_main.CANNED_LIGHT = 100.0
             run_main.FakeChannel.beeps = 0
             try:
-                run_main.run_current(22.0)
+                run_main.run_current(22.0, preseed_co2=1)
             finally:
                 run_main.CANNED_CO2 = None
                 run_main.CANNED_LIGHT = 2048.0

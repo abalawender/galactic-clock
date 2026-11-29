@@ -99,7 +99,11 @@ CO2_SCRIPT = _co2_script()
 class FakeSCD41:
     """Mocked SCD41 serving CO2_SCRIPT sequentially (CANNED_CO2 pins every
     reading when set). 21.5 C, 45 %RH, always ready. Last instance is kept
-    on the class so tests can introspect what main.py configured."""
+    on the class so tests can introspect what main.py configured. The mock
+    has no startup settling of its own, but Co2Ring still gates a fresh
+    ring's readings on CO2_WARMUP_S of mocked time — tests that need
+    trusted readings at once (alarm gate, co2 widget) must run with
+    preseed_co2, whose restore() models a warmed-up board."""
     last = None
 
     SLOT_BASE = 0  # preseeded runs start the script here (seed_co2_ring)
@@ -480,7 +484,7 @@ def run_screen_at(ref, func, seconds):
     return out or None
 
 
-def run_screen_current(func, seconds):
+def run_screen_current(func, seconds, preseed_co2=None):
     """Same as run_screen_at but for the working tree. Capture hooks whichever
     module owns the function now: the split moved art to scenes.py and the
     rain family to matrix.py, so the function can live in any of the three."""
@@ -490,10 +494,11 @@ def run_screen_current(func, seconds):
     for mod in (_render, sys.modules.get("scenes"), sys.modules.get("matrix")):
         if mod is not None and hasattr(mod, func):
             run_main_src(src, seconds, capture_func=func, capture_out=out,
-                         capture_mod=mod)
+                         capture_mod=mod, preseed_co2=preseed_co2)
             break
     else:
-        run_main_src(src, seconds, capture_func=func, capture_out=out)
+        run_main_src(src, seconds, capture_func=func, capture_out=out,
+                     preseed_co2=preseed_co2)
     return out or None
 
 

@@ -21,8 +21,12 @@ otherwise the dashboard shows "no ntp" instead of a wrong time. If WiFi could
 not connect at boot (or drops later) it is retried periodically in the loop,
 and a reconnect re-runs the NTP sync. CO2 readings are logged to an
 in-RAM timestamped ring (no persistence: any reset or power cycle
-rebuilds it from scratch); the full co2 history screen runs only as the
-alarm (fresh reading >= CO2_RED_PPM takes the whole screen and beeps).
+rebuilds it from scratch), and the ring untrusts the sensor's readings
+for the first minutes after boot — the SCD41 settles on its own
+measurement clock, so the widget, the ring and the alarm all stay off
+until ~3 min after a reset; the full co2 history screen runs only as
+the alarm (fresh reading >= CO2_RED_PPM takes the whole screen and
+beeps).
 
 All drawing lives in render.py (pure, board-independent) so it can also run in
 the host simulator: python3 sim/sim.py play --screen weather --code 61
