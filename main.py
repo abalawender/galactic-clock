@@ -64,6 +64,10 @@ from weather import Weather
 RTC_TRUST_YEAR = 2026  # an unsynced RP2040 RTC boots at 2021-01-01; a synced one is >= 2026
 WIFI_RETRY_S = 60      # retry a failed/dropped wifi connect at most this often
 WIDGET_S = 8           # how long each dashboard widget shows before the next
+WIDGET_ROLL_SLEEP = 0.02  # the roll's frame pace: 1 px per roll frame
+                          # through all H+1 rows (~0.5 s), then back to the
+                          # steady 0.2 s pace (the phase counts frames —
+                          # time.time() is whole seconds on this build)
 DISPLAY_BRIGHTNESS = 0.8  # the panel's global dimmer (scanout-side: scales
                           # every pixel per channel at update() — the fb and
                           # the sim never see it)
@@ -168,10 +172,18 @@ def connect_wifi():
     return wlan
 
 
+# the widget roll's state: [current widget index, dashboard frames since the
+# step] — module-level because a wall-clock slot boundary can fall inside a
+# show_dashboard call (and across calls)
+_roll = [None, 0]
+
+
 def show_dashboard(seconds):
     """The home screen and the only data screen: the clock always visible on
     the left, ONE widget on the right that rotates on a fixed wall-clock
-    cadence (weather icon + temp, hi/lo pair, CO2 readout) — on plain black,
+    cadence (weather icon + temp, hi/lo pair, CO2 readout), each step
+    rolling the outgoing widget down and the next in from the top — on
+    plain black,
     no backdrop scene (the sparse LED matrix reads those as gap artifacts;
     the widgets carry the screen). Widgets whose backing service has no
     data yet drop out of the rotation instead of drawing blanks; with none
@@ -206,14 +218,34 @@ def show_dashboard(seconds):
         else:
             # a fresh boot before NTP: a wrong time is worse than a message
             render.draw_message(d, W, H, "no ntp")
+        rolling = False
         if widgets:
             # rotate on the wall clock so the widget never depends on how
-            # long a pass sleeps; the strip is stable across loop hiccups
-            widget = widgets[(time.time() // WIDGET_S) % len(widgets)]
-            scenes.draw_widget(d, W, H, widget, frame)
+            # long a pass sleeps; each step rolls the outgoing widget down
+            # out of the zone while the next drops in from the top (a
+            # fresh boot rolls the first in with nothing outgoing)
+            idx = (time.time() // WIDGET_S) % len(widgets)
+            if _roll[0] != idx:
+                first = _roll[0] is None
+                _roll[0] = idx
+                _roll[1] = 0
+            else:
+                _roll[1] += 1
+                first = False
+            n = _roll[1]
+            if n <= H and len(widgets) > 1:
+                rolling = True
+                if not first:
+                    scenes.draw_widget(d, W, H,
+                                       widgets[(idx - 1) % len(widgets)],
+                                       frame, dy=n)
+                scenes.draw_widget(d, W, H, widgets[idx], frame,
+                                   dy=n - (H + 1))
+            else:
+                scenes.draw_widget(d, W, H, widgets[idx], frame)
         gu.update(d)
         frame += 1
-        time.sleep(0.2)
+        time.sleep(WIDGET_ROLL_SLEEP if rolling else 0.2)
 
 
 # --- service instances (module level: the view functions read them) ---------

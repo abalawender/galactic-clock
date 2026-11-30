@@ -409,38 +409,38 @@ TEMP_COLD = (140, 200, 255)   # matches the icon's drizzle/frost hue family
 TEMP_Y = 3  # the weather widget's temp row (3x5 face, rows 3..7)
 
 
-def _widget_wx(d, w, h, widget, frame):
+def _widget_wx(d, w, h, widget, frame, dy=0):
     """Outside weather + temperature: the animated icon at the zone's left
     edge, temp right-flush in the 3x5 face (vertically centered). Big
     negative temps drop the degree sign rather than collide with the icon."""
-    draw_icon(d, widget["code"], frame, ox=WIDGET_X0,
+    draw_icon(d, widget["code"], frame, ox=WIDGET_X0, oy=dy,
               is_day=widget.get("is_day", 1))
     temp_f = round(widget["temp_f"])
     s = "%d°" % temp_f
     if small_text_width(s) > w - (WIDGET_X0 + 11):
         s = "%d" % temp_f  # too wide with °: the icon keeps its columns
     tint = TEMP_COLD if temp_f <= TEMP_COLD_C else TEMP_WARM
-    draw_small_text(d, w, h, s, w - small_text_width(s), TEMP_Y, tint)
+    draw_small_text(d, w, h, s, w - small_text_width(s), TEMP_Y + dy, tint)
 
 
-def _widget_hilo(d, w, h, widget, frame):
+def _widget_hilo(d, w, h, widget, frame, dy=0):
     """Today's hi/lo forecast in two rows of the 3x5 face: warm amber over
     cold blue, right-flush."""
     hi = "%d°" % round(widget["hi"])
     lo = "%d°" % round(widget["lo"])
-    draw_small_text(d, w, h, hi, w - small_text_width(hi), 0, HI)
-    draw_small_text(d, w, h, lo, w - small_text_width(lo), 6, LO)
+    draw_small_text(d, w, h, hi, w - small_text_width(hi), dy, HI)
+    draw_small_text(d, w, h, lo, w - small_text_width(lo), 6 + dy, LO)
 
 
-def _widget_co2(d, w, h, widget, frame):
+def _widget_co2(d, w, h, widget, frame, dy=0):
     """CO2: a small "CO2" label on top, the reading in the 3x5 face below
     (four digits = 15 px, fits the zone). The label carries the air-quality
     hue and the number white."""
     ppm = widget["ppm"]
-    draw_small_text(d, w, h, "CO2", w - small_text_width("CO2"), 0,
+    draw_small_text(d, w, h, "CO2", w - small_text_width("CO2"), dy,
                     co2_color(ppm))
     draw_small_text(d, w, h, "%d" % ppm, w - small_text_width("%d" % ppm),
-                    6, WHITE)
+                    6 + dy, WHITE)
 
 
 WIDGETS = {
@@ -450,8 +450,10 @@ WIDGETS = {
 }
 
 
-def draw_widget(d, w, h, widget, frame):
-    """Paint one dashboard widget into the right zone. `widget` is a dict
-    with a "kind" key of WIDGETS plus its data fields; `frame` drives the
-    wx icon's animation (same tick as the backdrop scene)."""
-    WIDGETS[widget["kind"]](d, w, h, widget, frame)
+def draw_widget(d, w, h, widget, frame, dy=0):
+    """Paint one dashboard widget into the right zone, shifted dy rows down
+    (the rotation's roll transition; rows pushed off the matrix clip).
+    `widget` is a dict with a "kind" key of WIDGETS plus its data fields;
+    `frame` drives the wx icon's animation (same tick as the backdrop
+    scene)."""
+    WIDGETS[widget["kind"]](d, w, h, widget, frame, dy)

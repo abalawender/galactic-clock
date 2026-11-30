@@ -139,6 +139,25 @@ class TestDashboard(unittest.TestCase):
             scenes.draw_widget(d, W, H, widget, f)
         return frame(draw)
 
+    def test_widget_rolls_with_dy(self):
+        # the rotation's roll transition: dy shifts the widget down within
+        # the zone, rows pushed off the matrix clip, and a full-zone dy
+        # empties it
+        base = frame(lambda d, f: scenes.draw_widget(
+            d, W, H, {"kind": "co2", "ppm": 950}, 0))
+        rolled = frame(lambda d, f: scenes.draw_widget(
+            d, W, H, {"kind": "co2", "ppm": 950}, 0, dy=4))
+        self.assertNotEqual(rolled, base, "dy=4 drew in place")
+        x0 = render.WIDGET_X0  # the clock owns the columns left of the zone
+        for y in range(H - 4):
+            self.assertEqual(rolled[y + 4][x0:], base[y][x0:],
+                             "dy=4 is not a clean 4-row shift at row %d" % y)
+        gone = frame(lambda d, f: scenes.draw_widget(
+            d, W, H, {"kind": "co2", "ppm": 950}, 0, dy=H + 1))
+        self.assertTrue(all(px == (0, 0, 0) for row in gone
+                            for x, px in enumerate(row) if x >= x0),
+                        "a fully rolled-out widget left ink in the zone")
+
     def test_clock_never_enters_the_widget_zone(self):
         # all hour-width shapes (narrow "1", wide "0") must stay clear of
         # the widget zone: the widgets never move when they rotate
@@ -1347,6 +1366,52 @@ class TestRunMainMocked(unittest.TestCase):
         frames = run_main.run_at("HEAD", 6.0)
         self.assertIsNotNone(frames)
         self.assertGreater(len(frames), 20)
+
+    def test_colon_blink_ignores_the_roll_pace(self):
+        # the blink is ticks_ms-phased (absolute time, sampled per frame):
+        # the widget roll's fast frames must not add toggles. A frame-counted
+        # blink would toggle every ~2 frames at either pace and blow the count
+        frames = run_main.run_current(30.0)
+        # the colon's column: the run draws the clock in x_bounds=(0, 29)
+        cx = ((render.WIDGET_X0 - 2) - render.CLOCK_W) // 2 \
+            + 2 * render.CLOCK_SLOT
+        states = [fb[render.TEXT_Y + 2][cx] != (0, 0, 0) for fb in frames]
+        toggles = sum(1 for a, b in zip(states, states[1:]) if a != b)
+        # ~2 toggles/s over ~27 clock-drawn seconds (the run's head is boot)
+        self.assertGreaterEqual(toggles, 50,
+                                "blink barely toggles: phase not ticks_ms")
+        self.assertLessEqual(toggles, 65,
+                             "blink toggles with the frame pace — the roll "
+                             "sped it up")
+
+    def test_widget_rotation_rolls_not_cuts(self):
+        # the widget step must interpolate: between two steady widget-zone
+        # ink profiles the rotation must pass through several intermediate
+        # (mid-roll) profiles. A jump-cut (the roll's phase accidentally
+        # read from whole-second time.time() once) has none
+        frames = run_main.run_current(30.0)
+        x0 = render.WIDGET_X0  # the zone; the clock owns the left
+
+        def profile(fb):
+            return frozenset(y for y in range(H)
+                             if any(px != (0, 0, 0) for px in fb[y][x0:]))
+
+        runs = []  # [profile, frame count] of consecutive equal profiles
+        for fb in frames:
+            p = profile(fb)
+            if runs and runs[-1][0] == p:
+                runs[-1][1] += 1
+            else:
+                runs.append([p, 1])
+        steady = [i for i, (p, n) in enumerate(runs) if n >= 10]
+        self.assertGreaterEqual(len(steady), 2, "no two steady widget states")
+        # the roll visits every row (1 px per fast frame): many distinct
+        # single-frame intermediate profiles between steady states — a
+        # multi-px step roll or a jump-cut leaves only a few
+        self.assertTrue(any(steady[k + 1] - steady[k] >= 5
+                            for k in range(len(steady) - 1)),
+                        "widget motion is not fluid: too few mid-roll "
+                        "profiles between steady states")
 
     def test_rotation_includes_co2(self):
         # the mocked SCD41 must feed the dashboard's co2 widget (the strip
