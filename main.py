@@ -13,7 +13,10 @@ dashboard resumes. The rain keeps a persistent frame tick across
 runs. Board telemetry
 (ambient light, die temperature) is logged over UART each pass, and
 VSYS once at boot with the radio powered down (GP29 is the Pico W radio's
-SPI CS, so it is only measurable with WLAN off). A boot/loading screen is
+SPI CS, so it is only measurable with WLAN off). The panel is globally
+dimmed to DISPLAY_BRIGHTNESS at boot (gu.set_brightness: a scanout-side
+per-channel scale — the framebuffer, the sim and all pens are untouched).
+A boot/loading screen is
 shown while WiFi connects so the matrix is never blank at startup. The clock
 is only drawn when the RTC is trustworthy — NTP-synced at least once
 this boot, or already reading >= 2026 (a soft reset keeps the RTC running);
@@ -61,6 +64,9 @@ from weather import Weather
 RTC_TRUST_YEAR = 2026  # an unsynced RP2040 RTC boots at 2021-01-01; a synced one is >= 2026
 WIFI_RETRY_S = 60      # retry a failed/dropped wifi connect at most this often
 WIDGET_S = 8           # how long each dashboard widget shows before the next
+DISPLAY_BRIGHTNESS = 0.8  # the panel's global dimmer (scanout-side: scales
+                          # every pixel per channel at update() — the fb and
+                          # the sim never see it)
 
 # Button A toggles the matrix rain. The pin comes from the frozen galactic
 # class — the board's buttons are NOT GP6/7/8/9 (A=0, B=1, C=3, D=6; verified
@@ -450,6 +456,7 @@ def run_pass(sensor, wx):
 
 
 def main():
+    gu.set_brightness(DISPLAY_BRIGHTNESS)
     tick_boot("boot")
     # measure VSYS before the radio comes up (GP29 is the radio's SPI CS
     # once WLAN is active — see read_vsys); re-measuring later would need a

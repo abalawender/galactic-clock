@@ -33,7 +33,10 @@ BOLT = (255, 230, 0)
 FOG = (150, 150, 165)
 HI = (255, 90, 60)
 LO = (90, 140, 255)
-CLOCK = (120, 200, 255)
+CLOCK_WHITE = (230, 230, 230)   # the big clock's ink: slightly under full
+                               # WHITE so the face with the most ink doesn't
+                               # dominate the widgets (the room-level dimmer
+                               # is main.py's gu.set_brightness)
 MSG = (255, 160, 40)
 CO2_WARN_PPM = 800   # at/above this the CO2 font goes amber
 CO2_RED_PPM = 1200   # at/above this it goes red — and the audible alarm fires
@@ -145,13 +148,13 @@ def draw_small_text(d, w, h, s, x, y, color):
         x += gw + 1
 
 
-def draw_clock(d, w, h, hh, mm, blink, color=WHITE, x_bounds=None):
+def draw_clock(d, w, h, hh, mm, blink, color=CLOCK_WHITE, x_bounds=None):
     """The big clock: 5x7 digits in fixed slots (the layout never moves),
     the colon as two drawn dots. x_bounds=(lo, hi): center inside [lo, hi]
     instead of the full frame."""
     lo, hi = (0, w) if x_bounds is None else x_bounds
     x0 = lo + (hi - lo - CLOCK_W) // 2
-    d.set_pen(d.create_pen(*(color or CLOCK)))
+    d.set_pen(d.create_pen(*color))
     for ch, sx in zip(hh + mm, clock_digit_x(x0)):
         for r, bits in enumerate(CLOCK_GLYPHS[ch]):
             py = TEXT_Y + r
