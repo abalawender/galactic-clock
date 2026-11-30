@@ -291,6 +291,12 @@ def run_main_src(src, seconds, module_srcs=None, capture_func=None,
 
         def __init__(self):
             self.frames = []
+            self.brightness = None
+
+        def set_brightness(self, value):
+            # board-faithful: the real driver stores the value and applies
+            # it at update() scanout — the framebuffer never sees it
+            self.brightness = value
 
         def update(self, d):
             if not booting["on"]:

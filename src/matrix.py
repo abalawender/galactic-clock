@@ -3,8 +3,8 @@ machinery, and the rain-clock overlay (matrix mode's entry fade and exit
 dissolve). Deterministic in the `frame` tick; no board imports here.
 """
 
-from render import (CLOCK_COLON, CLOCK_GLYPHS, CLOCK_SLOT, CLOCK_W, TEXT_Y,
-                    clear, clock_digit_x, draw_clock)
+from render import (CLOCK_COLON, CLOCK_GLYPHS, CLOCK_SLOT, CLOCK_WHITE,
+                    CLOCK_W, TEXT_Y, clear, clock_digit_x, draw_clock)
 
 
 # --- matrix rain --------------------------------------------------------------
@@ -341,11 +341,11 @@ def _clock_ink(d, w, h, hh, mm):
 
 
 def _dissolve_draw(d, w, h, hh, mm, frame, dissolve):
-    """The exit ramp's frames: the unconverted ink stays white under the
+    """The exit ramp's frames: the unconverted ink stays lit under the
     pouring field (draw_matrix overdraws it — drops cross the digits);
     converted pixels fall as bright drops with a dimming 2-row trail."""
     create_pen = d.create_pen
-    white = create_pen(255, 255, 255)
+    ink = create_pen(*CLOCK_WHITE)
     # the converted pixel: a full-brightness drop in the classic rain green
     hr, hg, hb = MATRIX_TINTS[0]
     head_pen = create_pen(hr, hg, hb)
@@ -353,8 +353,8 @@ def _dissolve_draw(d, w, h, hh, mm, frame, dissolve):
     dim1 = create_pen(hr * 55 // 100, hg * 55 // 100, hb * 55 // 100)
     dim2 = create_pen(hr * 25 // 100, hg * 25 // 100, hb * 25 // 100)
     for (x, y, s, stride) in _clock_ink(d, w, h, hh, mm):
-        if dissolve <= s:          # still part of the text: white ink
-            d.set_pen(white)
+        if dissolve <= s:          # still part of the text: lit ink
+            d.set_pen(ink)
             d.pixel(x, y)
             continue
         head = y + (dissolve - s) * stride
@@ -392,7 +392,7 @@ def draw_rain_clock(d, w, h, hh, mm, blink, frame, fade=MATRIX_FADE_STEPS,
     # the digits brighten on the same quantized ramp as the box dithers in —
     # one interpolated pen per frame (draw_clock converges blink pixels onto
     # it)
-    dh = 255 * fade // MATRIX_FADE_STEPS
+    dh = CLOCK_WHITE[0] * fade // MATRIX_FADE_STEPS
     # the mask buffer is reused across frames — a fresh bytearray every
     # frame poked the GC (which scans the big pen-memo dict) and showed up
     # as fps drops on board; zeroing the cached one is a C-speed slice copy

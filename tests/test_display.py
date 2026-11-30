@@ -145,7 +145,7 @@ class TestDashboard(unittest.TestCase):
         for hh in ("01", "10", "23"):
             fb = self._clock(hh)
             whites = [x for x in range(W) for y in range(H)
-                      if fb[y][x] == render.WHITE]
+                      if fb[y][x] == render.CLOCK_WHITE]
             self.assertTrue(whites, "clock missing")
             self.assertLessEqual(max(whites), render.WIDGET_X0 - 2,
                                  "clock %s bleeds into the widget zone" % hh)
@@ -667,7 +667,7 @@ class TestAnimations(unittest.TestCase):
     def test_rain_clock_dims_rain_behind_bright_digits(self):
         # inside the clock's padded text box the rain is dimmed to
         # MATRIX_DIM % alpha, so no rain pixel reads brighter than the
-        # (255,255,255) digits; outside the box it stays full brightness
+        # CLOCK_WHITE digits; outside the box it stays full brightness
         sim = simmod.SimGraphics(W, H)
         colon_adv = 3
         tw = sim.measure_text("23", 1) + colon_adv + sim.measure_text("59", 1)
@@ -681,7 +681,7 @@ class TestAnimations(unittest.TestCase):
             for y in range(H):
                 for x in range(W):
                     r, g, b = fb[y][x]
-                    if (r, g, b) == render.WHITE:
+                    if (r, g, b) == render.CLOCK_WHITE:
                         if x0 <= x < x1 and y0 <= y < y1:
                             digits += 1
                     elif g > 120:  # a rain pixel brighter than the dim cap
@@ -785,9 +785,9 @@ class TestAnimations(unittest.TestCase):
 
     def test_faded_rain_clock_draws_digits_on_the_ramp(self):
         # each fade level draws digit pixels in exactly its ramp shade
-        # (255*fade//STEPS), until fade 0 removes them entirely
+        # (CLOCK_WHITE*fade//STEPS), until fade 0 removes them entirely
         for fade in (1, 3, 8):
-            dh = 255 * fade // matrix.MATRIX_FADE_STEPS
+            dh = render.CLOCK_WHITE[0] * fade // matrix.MATRIX_FADE_STEPS
             hits = 0
             fb = frame(lambda d, ff: matrix.draw_rain_clock(
                 d, W, H, "23", "59", False, ff, fade=fade), 10)
@@ -799,8 +799,9 @@ class TestAnimations(unittest.TestCase):
                                         "(fade=%d)" % (dh, fade))
         gone = frame(lambda d, ff: matrix.draw_rain_clock(
             d, W, H, "23", "59", False, ff, fade=0), 10)
-        self.assertNotIn(render.WHITE, (px for row in gone for px in row),
-                         "digits visible at fade 0")
+        self.assertNotIn(render.CLOCK_WHITE,
+                        (px for row in gone for px in row),
+                        "digits visible at fade 0")
 
     def test_exit_ink_matches_the_real_font(self):
         # the embedded digit glyphs (matrix._DIGIT_GLYPHS) must be the same
@@ -823,10 +824,9 @@ class TestAnimations(unittest.TestCase):
         # (draw_clock is the layout authority: fixed digit slots)
         d = simmod.SimGraphics(W, H)
         mapped = set(matrix._clock_ink(d, W, H, "23", "59"))
-        d.set_pen(d.create_pen(255, 255, 255))
         render.draw_clock(d, W, H, "23", "59", False)
         real = {(x, y) for y in range(H) for x in range(W)
-                if d.fb[y][x] == render.WHITE}
+                if d.fb[y][x] == render.CLOCK_WHITE}
         self.assertEqual({(x, y) for (x, y, _, _) in mapped}, real,
                          "the ink map does not match the drawn clock")
 
@@ -855,7 +855,7 @@ class TestAnimations(unittest.TestCase):
                 fb = frame(lambda d, ff: matrix.draw_rain_clock(
                     d, W, H, "23", "59", False, ff, dissolve=step), f)
                 n = sum(1 for y in range(H) for x in range(W)
-                        if fb[y][x] == render.WHITE)
+                        if fb[y][x] == render.CLOCK_WHITE)
                 best = max(best, n)
             max_white[step] = best
         # immediate conversion, no dedicated pour phase: the very first
@@ -927,13 +927,13 @@ GOLDEN_CO2 = (
 GOLDEN_CLOCK = (
     '                                                     \n'
     '                                                     \n'
-    '              @@@    @      @@@  @@@@@               \n'
-    '             @   @  @@     @   @     @               \n'
-    '                 @   @   @ @   @    @                \n'
-    '                @    @     @   @   @                 \n'
-    '               @     @     @   @  @                  \n'
-    '              @      @   @ @   @  @                  \n'
-    '             @@@@@  @@@     @@@   @                  \n'
+    '              %%%    %      %%%  %%%%%               \n'
+    '             %   %  %%     %   %     %               \n'
+    '                 %   %   % %   %    %                \n'
+    '                %    %     %   %   %                 \n'
+    '               %     %     %   %  %                  \n'
+    '              %      %   % %   %  %                  \n'
+    '             %%%%%  %%%     %%%   %                  \n'
     '                                                     \n'
     '                                                     '
 )
@@ -1516,6 +1516,15 @@ class TestRunMainMocked(unittest.TestCase):
     def test_scd41_altitude_configured(self):
         run_main.run_current(2.0)
         self.assertEqual(run_main.FakeSCD41.last.altitude_m, 470)
+
+    def test_boot_dimmer_configured(self):
+        # main.py sets the panel dimmer once at boot; the scale is
+        # scanout-side (the fb never sees it), so assert the value
+        # reached the driver against main.py's own constant
+        out = {}
+        run_main.run_current(2.0, out_globals=out)
+        self.assertEqual(out["gu"].brightness, out["DISPLAY_BRIGHTNESS"],
+                         "boot never set the panel dimmer")
 
 
 if __name__ == "__main__":

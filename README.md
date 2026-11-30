@@ -12,7 +12,8 @@ MicroPython. A weather clock that rotates four screens on the matrix:
   (twinkling sun/moon, drifting fog bands, falling rain/snow, flashing storm bolt)
 - **hi/lo** — today's high/low with up/down arrows
 - **CO2** — ppm from an optional SCD41 sensor on the STEMMA QT connector,
-  color-coded green/amber/red by indoor air quality
+  color-coded green/amber/red by indoor air quality; readings stay untrusted
+  for ~3 min after boot (the sensor's startup settling)
 
 Buttons: **A** toggles the **matrix rain** mode — one anti-aliased drop per
 column (subpixel motion, gradual brightness between rows) with a fading trail.
