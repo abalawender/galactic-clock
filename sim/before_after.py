@@ -41,7 +41,6 @@ sys.path.insert(0, HERE)
 
 import sim as simmod  # noqa: E402  (simmod.RENDER: the current tree's split modules)
 import run_main  # noqa: E402
-import sim as simmod  # noqa: E402
 from gif import write_gif  # noqa: E402
 
 W, H = 53, 11
@@ -227,6 +226,9 @@ def main():
         else:
             raise SystemExit("unknown screen: %s (have: weather,icons,%s,rotation)"
                              % (screen, ",".join(SCREENS)))
+        if not after:
+            print("%s: not rendered by HEAD — skipped, no GIFs" % screen)
+            continue
         print(write_screen_gifs(args.out, screen, after, before,
                                 args.ref, args.scale, delay_ms))
     return 0
