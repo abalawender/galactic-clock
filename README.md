@@ -1,8 +1,21 @@
 # galactic-clock
 
-Pimoroni Galactic Unicorn (53x11 LED matrix) on a Raspberry Pi Pico W running
-MicroPython. A dashboard on the matrix: local time always on the left, one
-widget at a time on the right, rotating every 8 s with a vertical roll:
+A weather and air-quality clock for the Pico W and its 53x11 LED matrix,
+written in MicroPython for the board. The rendering is pure, deterministic
+functions, so a host simulator can drive the exact same code the board runs —
+reproducing the matrix pixel-for-pixel. The GIF below is bit-identical to the
+hardware.
+
+![Display loop demo](docs/demo-rotation.gif)
+
+Rendered by the host sim from the real `main.py` — regenerate with
+`python3 sim/run_main.py --seconds 24 --delay 0.12 --preseed-co2 53 --gif docs/demo-rotation.gif`
+(`--preseed-co2` fills the CO2 history so the GIF's strip isn't empty;
+`micropython-check` verifies the tracked GIF against this exact command;
+needs Pillow).
+
+The dashboard: local time always on the left, one widget at a time on the
+right, rotating every 8 s with a vertical roll:
 
 - **clock** — 5x7 digits in fixed slots, so the colon holds one column,
   blinking two-dot colon; RTC synced via NTP (EU DST computed in pure integer
@@ -25,15 +38,6 @@ deterministic, so sim and board match frame for frame. One press plays it
 full-screen for two minutes (a second press stops it early), then the
 dashboard resumes. With a trusted RTC the clock shows through the rain;
 without one, the rain runs alone.
-
-![Display loop demo](docs/demo-rotation.gif)
-
-The dashboard, rendered by the host sim from the real `main.py` — regenerate
-with
-`python3 sim/run_main.py --seconds 24 --delay 0.12 --preseed-co2 53 --gif docs/demo-rotation.gif`
-(`--preseed-co2` fills the CO2 history so the GIF's strip isn't empty;
-`micropython-check` verifies the tracked GIF against this exact command;
-needs Pillow).
 
 ![Matrix rain demo](docs/demo-matrix.gif)
 
