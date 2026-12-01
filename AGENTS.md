@@ -11,8 +11,9 @@ hi/lo screen.
   Variable contract + how to create it: `secrets.example.py` and README
   "Board configuration" — fill the template, upload host -> board, delete local.
 - Board code must stay MicroPython-compatible: no CPython-only stdlib, match
-  the existing `%`-formatting style, keep `src/render.py` free of board imports
-  (it also runs on the host in `sim/`).
+  the existing `%`-formatting style, keep the `src/` drawing modules
+  (`render.py`, `weather.py`, `matrix.py`, `scenes.py`) free of board imports
+  (they also run on the host in `sim/`).
 - The SCD41 driver is frozen into Pimoroni's MicroPython firmware
   (`breakout_scd41`, `pimoroni_i2c`) — do not vendor a copy; the sim mocks
   those two modules (sim/run_main.py).
@@ -34,7 +35,7 @@ hi/lo screen.
   `skills/unicorn/`.
 - **Preview display changes in sim/ before deploying** — not as a fallback for
   a detached board, but because you can actually see what the matrix will
-  show, using the exact `src/render.py` code and real bitmap6 font metrics:
+  show, using the exact `src/` render code and real bitmap6 font metrics:
   `python3 sim/sim.py print --screen weather --code 61 --temp 21 --frames 8`
   writes plain ASCII frames to stdout for agent analysis;
   `python3 sim/sim.py play ...` animates in the terminal. Render the whole
@@ -72,7 +73,7 @@ Most contributions here come from agents — this file is the contract:
    screen inline on the PR (artifact `sim-before-after`; screens pixel-identical
    to the base produce no GIFs). For icon changes, also do a HITL pass on the
    physical board: `python3 skills/unicorn/display.py --icons` after
-   `scripts/deploy.sh --no-reset` (so the board runs *your* render.py), then
+   `scripts/deploy.sh --no-reset` (so the board runs *your* render code), then
    `mpremote reset` to return to the clock.
    `micropython` is protected by a ruleset: one approving review and all threads
    resolved are required; merges are **rebase-only with required linear
@@ -91,8 +92,11 @@ Most contributions here come from agents — this file is the contract:
 
 ## Layout
 
-- `main.py` — board entry point (WiFi/NTP/open-meteo/SCD41 + screen loop), thin
-- `src/render.py` — all drawing; pure functions taking a PicoGraphics-like `d`
+- `main.py` — board entry point (WiFi/NTP/open-meteo/SCD41 + dashboard loop), thin
+- `src/render.py` — core drawing (clock, CO2, hi/lo, boot); pure functions
+  taking a PicoGraphics-like `d`
+- `src/weather.py` — weather icon art; `src/matrix.py` — matrix rain;
+  `src/scenes.py` — dashboard composition and widgets
 - `src/tz.py` — EU DST offset, pure integer math (no tzdata on the board)
 - `sim/` — host simulator: `sim.py`, `font6_data.py` (Pimoroni font6),
   `run_main.py` (mocked full run of main.py), `before_after.py` (PR GIFs)
